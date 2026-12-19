@@ -1,46 +1,58 @@
-# Vulkan raytracer • compute edition
+# Vulkan hardware raytracer
 
-Run **Vulkan-Raytracer.exe** from the parent folder. The executable embeds its shaders and needs a working Vulkan driver. The first image will be grainy. Watch the samples per pixel (spp) in the title bar increase as the image clears. Sampling pauses at 2,048 spp and starts over when you move the camera or resize the window.
+Explore a room of diffuse, glossy and refractive spheres with a progressive path tracer. The hardware branch uses **VK_KHR_ray_tracing_pipeline**. The [compute version](https://github.com/gidra5/vulkan-raytracer/tree/restore-compute) remains available for GPUs without the ray tracing extensions.
+
+## Build and run
+
+Use a Vulkan 1.2 or newer device with buffer device addresses, acceleration structures, ray tracing pipelines and deferred host operations. The build uses the Vulkan SDK's `glslc` for the RT stages and shaderc for the screen pass. The executable embeds the compiled shaders.
+
+Tested on Windows with an RTX 3070, Rust 1.77.2 (MSVC), VS 2022 Build Tools and Vulkan SDK 1.3.211.0. From a PowerShell session with Cargo on PATH, run
+
+~~~powershell
+$env:Path = "$env:VULKAN_SDK\Bin;$env:Path"
+$env:SHADERC_LIB_DIR = "$env:VULKAN_SDK\Lib"
+cargo build --locked
+.\target\debug\vulkan-raytracer.exe
+~~~
 
 | Input | Action |
-| --- | --- |
-| 1 / 2 / 3 / 4 | Front / raised / room / glass views |
+|---|---|
+| 1, 2, 3, 4 | Front, raised, room, glass |
 | Left drag | Look around |
 | W A S D | Move horizontally |
 | Space / Left Shift | Rise / descend |
 | Wheel | Zoom |
-| R / F / Esc | Reset / toggle borderless fullscreen / quit |
+| R / F / Esc | Reset camera / toggle borderless fullscreen / quit |
 
-## Render a PNG
+The title bar shows accumulated samples per pixel. Moving the camera or resizing resets accumulation. The interactive view pauses at 2,048 samples.
 
-In PowerShell, from this directory, choose a new filename. The two numbers select a view (1–4) and sample count (1–65,536). The default is view 1 with 512 samples. A snapshot uses the same Vulkan compute pipeline as the window. It reads the result back to the CPU and saves a tone-mapped 1120 × 700 PNG.
+### Capture a PNG
+
+Choose an unused filename, camera 1–4 and sample count 1–65,536. Defaults are camera 1 and 512 samples. This path runs the same ray generation shader at 1120 × 700 with up to eight samples per dispatch.
 
 ~~~powershell
-..\Vulkan-Raytracer.exe --snapshot glass-test.png 4 1024
+.\target\debug\vulkan-raytracer.exe --snapshot glass.png 4 2048
 ~~~
 
-## How it works
+## Rendering path
 
-1. **src/app.rs** turns camera movement into a view matrix. Changes to the view or target reset accumulation.
-2. **src/ray_pipeline.rs** dispatches one 8 × 8 workgroup per tile. The last tile may extend beyond the window, so the shader checks the pixel bounds.
-3. **assets/shaders/raytrace/raytrace.comp** contains the analytic sphere, plane and box scene. Each pixel traces a jittered camera ray. The shader samples the ceiling light, tests its visibility, and follows diffuse, glossy or refractive paths for up to seven intersections. The unusual signed glass indices come from the original test grid. The glossy and signed refraction models are experimental approximations.
-4. Each new sample updates a floating-point average in GPU memory. **src/pixels_draw_pipeline.rs** applies the fitted ACES curve for display. **src/snapshot.rs** implements the corresponding PNG output.
+- [Scene](src/ray_pipeline/scene.rs) describes seven room and emitter faces and 83 analytic spheres. Only the interior faces of the former wall boxes are modeled. The camera presets are inside this room.
+- [Acceleration structures](src/ray_pipeline/accel.rs) build one bottom-level structure for 14 triangles and another for sphere bounds. Two top-level instances select distinct hit records in the [shader binding table](src/ray_pipeline/program.rs).
+- [Ray generation](shaders/rt/path.rgen) issues primary, secondary and visibility rays. Each bounce returns to the ray-generation loop, keeping pipeline recursion depth at one. Shadow rays terminate on the first hit. The GPU handles traversal and triangle intersections. [The sphere intersection shader](shaders/rt/sphere.rint) tests both roots only for candidate boxes identified during traversal.
+- [The closest-hit shader](shaders/rt/surface.rchit) returns a surface normal, distance and material index. Camera sampling, ceiling light sampling, Russian roulette and the experimental signed refraction model follow the compute version. Traversal precision and accumulation order can change individual paths.
+- [The Vulkan boundary](src/ray_pipeline/gpu.rs) uses ash on the same device and queue as Vulkano. After a trace dispatch finishes, the program copies the floating-point accumulation buffer to the display or capture image on the GPU. Capture reads back the image and applies the same tone mapping as the screen pass.
 
-## Source history
+This branch ports the restored scene. The earlier unfinished glTF experiment in `restart/`, its model files and its top-level shaders remain separate. The active RT shaders are under `shaders/rt/`. There is no automatic switch to compute.
 
-This local restore-compute branch starts at 82ed63e. The complete Vulkano host and scene came from ea9f3c4, before the restart. The repair corrects dispatch size and input handling, replaces the unfinished sampling loop, and adds camera presets, progressive rendering and PNG capture. The restored scene uses the original sphere layout with a closed side wall and a thin ceiling emitter. The old experimental atmospheric scatter branch is inactive.
-
-The unfinished ash / winit rewrite is preserved in restart/. Its hardware raytracing shaders remain under shaders/ and glTF models under assets/models/. That separate backend still has no App implementation. The executable uses Vulkan compute and analytic intersections. It does not load the glTF models or use the hardware ray tracing pipeline.
-
-## Rebuild on this PC
-
-Tested with Rust 1.77.2 for MSVC, VS 2022 Build Tools and Vulkan SDK 1.3.211.0. The SDK provides shaderc. The installed Rust binaries are outside the normal PATH. From this directory in PowerShell run
+## Checks
 
 ~~~powershell
-$env:Path = "$HOME\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin;$env:Path"
-$env:SHADERC_LIB_DIR = "$env:VULKAN_SDK\Lib"
-$env:CARGO_PROFILE_DEV_DEBUG = "0"
-cargo build --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-.\target\debug\vulkan-raytracer.exe
+# With a supported GPU and the SDK validation layer installed
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+cargo test --locked --test hardware -- --ignored --nocapture
 ~~~
+
+The GPU test renders the glass view across two dispatches, checks its PNG dimensions and colors, and checks for Vulkan validation IDs. To compare against compute, render each camera at 64 samples on both branches and compare the decoded RGB values. On the test RTX 3070 the mean absolute error per channel ranged from 0.034 to 0.057 on the 0–255 scale.

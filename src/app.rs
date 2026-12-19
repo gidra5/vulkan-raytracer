@@ -7,16 +7,12 @@
 // notice may not be copied, modified, or distributed except
 // according to those terms.
 
-use crate::ray_pipeline::cs;
+use crate::ray_pipeline::Params;
 use crate::ray_pipeline::RayPipeline;
 use std::collections::HashSet;
-use std::f64::consts::PI;
 use std::sync::Arc;
 use std::time::Instant;
-use vulkano::command_buffer::allocator::StandardCommandBufferAllocator;
-use vulkano::descriptor_set::allocator::StandardDescriptorSetAllocator;
 use vulkano::device::Queue;
-use vulkano::memory::allocator::StandardMemoryAllocator;
 use vulkano::sync::GpuFuture;
 use vulkano_util::renderer::{DeviceImageView, VulkanoWindowRenderer};
 use winit::event::{
@@ -90,62 +86,19 @@ pub struct App {
     camera: Camera,
     last_target:
         Option<std::sync::Weak<vulkano::image::view::ImageView<vulkano::image::StorageImage>>>,
-    shader_data: cs::ty::Data,
+    shader_data: Params,
 }
 
 impl App {
     pub fn new(gfx_queue: Arc<Queue>) -> App {
-        let shader_data = cs::ty::Data {
+        let shader_data = Params {
             u_view: Camera::default().matrix(),
-            t: 0.,
-            dt: 0.,
             history: 0,
-            b: 0,
-            c: 0,
-            d: 0,
-            e: 0,
-            f: 0,
             samples: 1,
             depth: 6,
-            max_dist: 1e+6,
-            min_dist: 1e-4,
-            cameraFovAngle: (PI * 2. / 3.) as f32,
-            paniniDistance: 1.,
-            lensFocusDistance: 4.,
-            circleOfConfusionRadius: 0.,
-            exposure: 1.,
-            ambience: 0.,
-            scatter_t: 100.,
-            scatter_bias: 1.,
-            light_pos: [2., 6.89, 1.],
-            light_color: [0xff as f32 / 255., 0xff as f32 / 255., 0xff as f32 / 255.],
-            sphere_center: [-1., 0., 0.],
-            plane_center: [0., -1., 0.],
-            cylinder_center: [1., 0., 4.],
-            _dummy0: [0; 4],
-            _dummy1: [0; 4],
-            _dummy2: [0; 4],
-            _dummy3: [0; 4],
         };
-        let memory_allocator = Arc::new(StandardMemoryAllocator::new_default(
-            gfx_queue.device().clone(),
-        ));
-        let command_buffer_allocator = Arc::new(StandardCommandBufferAllocator::new(
-            gfx_queue.device().clone(),
-            Default::default(),
-        ));
-        let descriptor_set_allocator = Arc::new(StandardDescriptorSetAllocator::new(
-            gfx_queue.device().clone(),
-        ));
-
         App {
-            pipeline: RayPipeline::new(
-                gfx_queue.clone(),
-                memory_allocator.clone(),
-                command_buffer_allocator.clone(),
-                descriptor_set_allocator.clone(),
-                shader_data,
-            ),
+            pipeline: RayPipeline::new(gfx_queue),
             time: Instant::now(),
             keys: HashSet::new(),
             cursor: None,
@@ -166,14 +119,14 @@ impl App {
     }
 
     pub fn settled(&self) -> bool {
-        self.samples() >= 2048 && self.camera.matrix() == self.shader_data.u_view
+        self.accumulated_samples() >= 2048 && self.camera.matrix() == self.shader_data.u_view
     }
 
-    pub fn samples(&self) -> u32 {
+    pub fn accumulated_samples(&self) -> u32 {
         self.shader_data.history
     }
 
-    pub fn compute(&mut self, image: DeviceImageView) -> Box<dyn GpuFuture> {
+    pub fn trace(&mut self, image: DeviceImageView, samples: u32) -> Box<dyn GpuFuture> {
         let view = self.camera.matrix();
         // Swapchain recreation may replace an image even at the same resolution.
         let same_target = self
@@ -186,8 +139,8 @@ impl App {
         }
         self.last_target = Some(Arc::downgrade(&image));
         self.shader_data.u_view = view;
-        self.pipeline.set_shader_data(self.shader_data);
-        let submitted = self.pipeline.compute(image);
+        self.shader_data.samples = samples;
+        let submitted = self.pipeline.trace(image, self.shader_data);
         self.shader_data.history += self.shader_data.samples;
         submitted
     }

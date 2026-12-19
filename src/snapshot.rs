@@ -35,7 +35,8 @@ pub fn save(context: &VulkanoContext, path: OsString, view: u8, samples: u32) {
         [width, height],
         HDR,
         ImageUsage {
-            storage: true,
+            sampled: true,
+            transfer_dst: true,
             transfer_src: true,
             ..ImageUsage::empty()
         },
@@ -43,8 +44,10 @@ pub fn save(context: &VulkanoContext, path: OsString, view: u8, samples: u32) {
     .unwrap();
     let mut app = App::new(queue.clone());
     app.set_view(view);
-    for _ in 0..samples {
-        app.compute(target.clone())
+    // Bound the duration of each dispatch while amortizing presentation copies.
+    while app.accumulated_samples() < samples {
+        let batch = (samples - app.accumulated_samples()).min(8);
+        app.trace(target.clone(), batch)
             .then_signal_fence_and_flush()
             .unwrap()
             .wait(None)
@@ -99,7 +102,7 @@ pub fn save(context: &VulkanoContext, path: OsString, view: u8, samples: u32) {
     writer.finish().unwrap();
     println!(
         "Rendered {width}x{height} at {} spp to {path:?}",
-        app.samples()
+        app.accumulated_samples()
     );
 }
 

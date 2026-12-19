@@ -1132,6 +1132,7 @@ dependencies = [
 name = "vulkan-raytracer"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "bytemuck",
  "png",
  "vulkano",

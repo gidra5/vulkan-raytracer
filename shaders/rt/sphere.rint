@@ -1,0 +1,18 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+#include "common.glsl"
+
+// Hardware traversal has already selected this sphere's bounding box.
+// Keep both roots so an interior ray can leave the dielectric.
+void main() {
+    vec4 ball = objects[gl_InstanceCustomIndexEXT + gl_PrimitiveID].geometry;
+    vec3 o = gl_ObjectRayOriginEXT - ball.xyz;
+    vec3 d = gl_ObjectRayDirectionEXT;
+    float b = dot(o,d);
+    float discriminant = b*b - (dot(o,o) - ball.w*ball.w);
+    if (discriminant < 0.) return;
+    float h = sqrt(discriminant);
+    float t = -b-h;
+    if (t < gl_RayTminEXT) t = -b+h;
+    if (t >= gl_RayTminEXT && t <= gl_RayTmaxEXT) reportIntersectionEXT(t, 0);
+}

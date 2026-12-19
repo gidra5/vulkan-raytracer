@@ -61,7 +61,22 @@ fn handle_events(
 }
 
 fn main() {
-    let context = VulkanoContext::new(VulkanoConfig::default());
+    let mut config = VulkanoConfig::default();
+    config.device_extensions.khr_acceleration_structure = true;
+    config.device_extensions.khr_ray_tracing_pipeline = true;
+    config.device_extensions.khr_deferred_host_operations = true;
+    config.device_features.acceleration_structure = true;
+    config.device_features.ray_tracing_pipeline = true;
+    config.device_features.buffer_device_address = true;
+    let extensions = config.device_extensions;
+    let features = config.device_features;
+    config.device_filter_fn = Arc::new(move |gpu| {
+        gpu.api_version() >= vulkano::Version::V1_2
+            && gpu.supported_extensions().contains(&extensions)
+            && gpu.supported_features().contains(&features)
+    });
+    eprintln!("Selecting Vulkan 1.2 GPU with KHR ray tracing and acceleration structures");
+    let context = VulkanoContext::new(config);
     println!("GPU: {}", context.device_name());
     let mut args = std::env::args_os().skip(1);
     if let Some(path) = args.next() {
@@ -69,7 +84,10 @@ fn main() {
             eprintln!("Usage: vulkan-raytracer [--snapshot FILE.png [view 1-4] [samples]]");
             std::process::exit(2);
         }
-        let file = args.next().expect("Missing PNG filename");
+        let Some(file) = args.next() else {
+            eprintln!("Specify a new PNG filename after --snapshot");
+            std::process::exit(2);
+        };
         let view = args
             .next()
             .map_or(Some(1), |v| v.to_str()?.parse::<u8>().ok());
@@ -90,7 +108,7 @@ fn main() {
         &event_loop,
         &context,
         &WindowDescriptor {
-            title: "Vulkan raytracer".to_string(),
+            title: "Vulkan hardware RT".to_string(),
             width: 1120.,
             height: 700.,
             present_mode: PresentMode::Fifo,
@@ -106,8 +124,6 @@ fn main() {
         HDR,
         ImageUsage {
             sampled: true,
-            storage: true,
-            color_attachment: true,
             transfer_dst: true,
             ..ImageUsage::empty()
         },
@@ -175,12 +191,12 @@ fn main() {
             };
 
             let target = primary_window_renderer.get_additional_image_view(render_target_id);
-            let after_compute = app.compute(target.clone()).join(before_pipeline_future);
+            let after_trace = app.trace(target.clone(), 1).join(before_pipeline_future);
             // Render image over frame. Input previous future. Draw on swapchain image
             let command_buffer = place_over_frame
                 .command_buffer(target, primary_window_renderer.swapchain_image_view());
 
-            let after_renderpass_future = after_compute
+            let after_renderpass_future = after_trace
                 .then_execute(gfx_queue.clone(), command_buffer)
                 .unwrap()
                 .boxed();
@@ -192,8 +208,8 @@ fn main() {
 
         if tick.elapsed().as_millis() >= 250 || app.settled() {
             primary_window_renderer.window().set_title(&format!(
-                "Vulkan raytracer   |   {} spp   |   1-4 views   Drag to look   WASD to move   R to reset",
-                app.samples(),
+                "Vulkan hardware RT   |   {} spp   |   1-4 views   Drag to look   WASD to move   R to reset",
+                app.accumulated_samples(),
             ));
             tick = std::time::Instant::now();
         }

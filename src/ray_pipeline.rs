@@ -1,132 +1,106 @@
-// Copyright (c) 2021 The vulkano developers
-// Licensed under the Apache License, Version 2.0
-// <LICENSE-APACHE or
-// https://www.apache.org/licenses/LICENSE-2.0> or the MIT
-// license <LICENSE-MIT or https://opensource.org/licenses/MIT>,
-// at your option. All files in the project carrying such
-// notice may not be copied, modified, or distributed except
-// according to those terms.
+//! KHR ray tracing on the same Vulkan device as the Vulkano presentation pass.
+mod accel;
+mod gpu;
+mod program;
+mod scene;
 
 use std::sync::Arc;
 use vulkano::{
-    buffer::{BufferUsage, CpuAccessibleBuffer},
+    buffer::{BufferAccess, BufferUsage, DeviceLocalBuffer},
     command_buffer::{
         allocator::StandardCommandBufferAllocator, AutoCommandBufferBuilder, CommandBufferUsage,
-        PrimaryCommandBufferAbstract,
-    },
-    descriptor_set::{
-        allocator::StandardDescriptorSetAllocator, PersistentDescriptorSet, WriteDescriptorSet,
+        CopyBufferToImageInfo, PrimaryCommandBufferAbstract,
     },
     device::Queue,
     image::ImageAccess,
     memory::allocator::StandardMemoryAllocator,
-    pipeline::{ComputePipeline, Pipeline, PipelineBindPoint},
     sync::GpuFuture,
+    VulkanObject,
 };
 use vulkano_util::renderer::DeviceImageView;
 
-pub struct RayPipeline {
-    queue: Arc<Queue>,
-    pipeline: Arc<ComputePipeline>,
-    memory_allocator: Arc<StandardMemoryAllocator>,
-    command_buffer_allocator: Arc<StandardCommandBufferAllocator>,
-    descriptor_set_allocator: Arc<StandardDescriptorSetAllocator>,
-    uniform_buffer: Arc<CpuAccessibleBuffer<cs::ty::Data>>,
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Params {
+    pub u_view: [[f32; 4]; 4],
+    pub history: u32,
+    pub samples: u32,
+    pub depth: u32,
 }
 
+// Rust drops fields in order. Raw resources must be released before the queue.
+pub struct RayPipeline {
+    program: program::Program,
+    _world: accel::World,
+    film: Option<Arc<DeviceLocalBuffer<[[f32; 4]]>>>,
+    dims: [u32; 2],
+    memory: StandardMemoryAllocator,
+    commands: StandardCommandBufferAllocator,
+    gpu: gpu::Gpu,
+}
 impl RayPipeline {
-    pub fn set_shader_data(&mut self, shader_data: cs::ty::Data) {
-        self.uniform_buffer = CpuAccessibleBuffer::from_data(
-            &self.memory_allocator,
-            BufferUsage {
-                storage_buffer: true,
-                uniform_buffer: true,
-                ..BufferUsage::empty()
-            },
-            false,
-            shader_data,
-        )
-        .unwrap();
-    }
-
-    pub fn new(
-        queue: Arc<Queue>,
-        memory_allocator: Arc<StandardMemoryAllocator>,
-        command_buffer_allocator: Arc<StandardCommandBufferAllocator>,
-        descriptor_set_allocator: Arc<StandardDescriptorSetAllocator>,
-        shader_data: cs::ty::Data,
-    ) -> RayPipeline {
-        let pipeline = {
-            let shader = cs::load(queue.device().clone()).unwrap();
-            ComputePipeline::new(
-                queue.device().clone(),
-                shader.entry_point("main").unwrap(),
-                &(),
-                None,
-                |_| {},
-            )
-            .unwrap()
-        };
-        let uniform_buffer = CpuAccessibleBuffer::from_data(
-            &memory_allocator,
-            BufferUsage {
-                storage_buffer: true,
-                uniform_buffer: true,
-                ..BufferUsage::empty()
-            },
-            false,
-            shader_data,
-        )
-        .unwrap();
-        RayPipeline {
-            queue,
-            pipeline,
-            memory_allocator,
-            command_buffer_allocator,
-            descriptor_set_allocator,
-            uniform_buffer,
+    pub fn new(queue: Arc<Queue>) -> Self {
+        let memory = StandardMemoryAllocator::new_default(queue.device().clone());
+        let commands =
+            StandardCommandBufferAllocator::new(queue.device().clone(), Default::default());
+        let gpu = gpu::Gpu::new(queue);
+        let world = accel::World::new(&gpu);
+        let program = program::Program::new(&gpu, &world);
+        println!(
+            "VK_KHR_ray_tracing_pipeline | 14 triangles, 83 procedural spheres, 2 BLAS, 1 TLAS"
+        );
+        Self {
+            program,
+            _world: world,
+            film: None,
+            dims: [0, 0],
+            memory,
+            commands,
+            gpu,
         }
     }
-    pub fn compute(&self, image: DeviceImageView) -> Box<dyn GpuFuture> {
-        // Resize image if needed
-        let img_dims = image.image().dimensions().width_height();
-        let pipeline_layout = self.pipeline.layout();
-        let desc_layout = pipeline_layout.set_layouts().get(0).unwrap();
-        let set = PersistentDescriptorSet::new(
-            &self.descriptor_set_allocator,
-            desc_layout.clone(),
-            [
-                WriteDescriptorSet::image_view(0, image),
-                WriteDescriptorSet::buffer(1, self.uniform_buffer.clone()),
-            ],
-        )
-        .unwrap();
-        let mut builder = AutoCommandBufferBuilder::primary(
-            &self.command_buffer_allocator,
-            self.queue.queue_family_index(),
+    pub fn trace(&mut self, image: DeviceImageView, mut params: Params) -> Box<dyn GpuFuture> {
+        let dims = image.image().dimensions().width_height();
+        let queue = &self.gpu.queue;
+        if self.dims != dims {
+            let pixels = u64::from(dims[0]) * u64::from(dims[1]);
+            let film = DeviceLocalBuffer::<[[f32; 4]]>::array(
+                &self.memory,
+                pixels,
+                BufferUsage {
+                    storage_buffer: true,
+                    transfer_src: true,
+                    ..BufferUsage::empty()
+                },
+                [queue.queue_family_index()],
+            )
+            .unwrap();
+            let raw = film.inner();
+            self.program
+                .bind_film(raw.buffer.handle(), raw.offset, pixels * 16);
+            self.film = Some(film);
+            self.dims = dims;
+            params.history = 0;
+        }
+        self.program.trace(&self.gpu, &params, dims);
+        // Use Vulkano for the layout transition and downstream presentation/capture.
+        let mut cb = AutoCommandBufferBuilder::primary(
+            &self.commands,
+            queue.queue_family_index(),
             CommandBufferUsage::OneTimeSubmit,
         )
         .unwrap();
-
-        builder
-            .bind_pipeline_compute(self.pipeline.clone())
-            .bind_descriptor_sets(PipelineBindPoint::Compute, pipeline_layout.clone(), 0, set)
-            .dispatch([img_dims[0].div_ceil(8), img_dims[1].div_ceil(8), 1])
-            .unwrap();
-        let command_buffer = builder.build().unwrap();
-        let finished = command_buffer.execute(self.queue.clone()).unwrap();
-        finished.then_signal_fence_and_flush().unwrap().boxed()
-    }
-}
-
-pub mod cs {
-    vulkano_shaders::shader! {
-        ty: "compute",
-        path: "./assets/shaders/raytrace/raytrace.comp",
-        types_meta: {
-            use bytemuck::{Pod, Zeroable};
-
-            #[derive(Clone, Copy, Zeroable, Pod)]
-        },
+        cb.copy_buffer_to_image(CopyBufferToImageInfo::buffer_image(
+            self.film.as_ref().unwrap().clone(),
+            image.image().clone(),
+        ))
+        .unwrap();
+        cb.build()
+            .unwrap()
+            .execute(queue.clone())
+            .unwrap()
+            .then_signal_fence_and_flush()
+            .unwrap()
+            .boxed()
     }
 }

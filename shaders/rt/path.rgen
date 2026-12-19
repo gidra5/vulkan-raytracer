@@ -1,0 +1,141 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+#include "common.glsl"
+
+layout(set=0, binding=0) uniform accelerationStructureEXT world;
+layout(set=0, binding=2, std430) buffer Film { vec4 pixels[]; };
+layout(push_constant) uniform Camera { mat4 u_view; uint history; uint samples; uint depth; };
+layout(location=0) rayPayloadEXT Payload hit;
+
+const float PI = 3.141592653589793;
+const float TWO_PI = 2. * PI;
+const float INV_PI = 1. / PI;
+const float min_dist = 0.0001;
+const float cameraFovAngle = 2.*PI/3.;
+const float paniniDistance = 1.;
+const vec3 light_pos = vec3(2.,6.89,1.);
+struct Ray { vec3 pos; vec3 dir; vec3 throughput; };
+float sq(float x) { return x*x; }
+vec2 sample_insquare(vec2 p) { return p*2.-1.; }
+vec3 sample_sphere(vec2 p) {
+    float y = 2.*p.x-1.;
+    float r = sqrt(max(0.,1.-y*y));
+    return vec3(r*cos(TWO_PI*p.y),y,r*sin(TWO_PI*p.y));
+}
+
+bool visible(vec3 p, vec3 d, float limit) {
+    if (limit <= min_dist) return false;
+    hit.dist = 0.;
+    traceRayEXT(world, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT |
+        gl_RayFlagsSkipClosestHitShaderEXT, 0xff, 0, 0, 0, p,min_dist,d,limit,0);
+    return hit.dist < 0.;
+}
+
+vec3 paniniRay(in vec2 pixel) {
+  float halfFOV = cameraFovAngle / 2.f;
+  vec2 p = vec2(sin(halfFOV), cos(halfFOV) + paniniDistance);
+  float M = sqrt(dot(p, p));
+  float halfPaniniFOV = atan(p.x, p.y);
+  vec2 hvPan = pixel * vec2(halfPaniniFOV, halfFOV);
+  float x = sin(hvPan.x) * M;
+  float z = cos(hvPan.x) * M - paniniDistance;
+  // float y = tan(hvPan.y) * (z + verticalCompression);
+  float y = tan(hvPan.y) * (z + pow(max(0., (3. * cameraFovAngle/PI - 1.) / 8.), 0.92));
+
+  return vec3(x, y, z);
+}
+
+// PCG permutation. Each camera sample starts a fresh stream.
+uint rng;
+float uniform01() {
+  rng = rng * 747796405u + 2891336453u;
+  uint word = ((rng >> ((rng >> 28u) + 4u)) ^ rng) * 277803737u;
+  return float((word >> 22u) ^ word) * (1.0 / 4294967296.0);
+}
+vec2 randomPair() {
+  float first = uniform01();
+  return vec2(first, uniform01());
+}
+
+// Uniform area sampling of the ceiling emitter, with a visibility ray.
+vec3 directLight(vec3 p, vec3 n) {
+  vec2 offset = sample_insquare(randomPair());
+  vec3 toLight = light_pos + vec3(offset.x, -0.001, offset.y) - p;
+  float r2 = dot(toLight, toLight);
+  vec3 l = toLight * inversesqrt(r2);
+  float geometry = max(0., dot(n,l)) * max(0., l.y) / r2;
+  if (geometry <= 0.) return vec3(0.);
+  float limit = max(0., sqrt(r2) - 4. * min_dist);
+  return visible(p, l, limit) ? vec3(16. * 4. * INV_PI * geometry) : vec3(0.);
+}
+
+vec3 tracePath(Ray ray) {
+  vec3 result = vec3(0.);
+  bool sampledLight = false;
+  for (uint i = 0; i <= depth; ++i) {
+    traceRayEXT(world, gl_RayFlagsOpaqueEXT, 0xff, 0, 0, 0,
+                ray.pos, min_dist, ray.dir, 1e6, 0);
+    Payload h = hit;
+    if (h.dist < 0.) break;
+    Primitive m = objects[h.objectID];
+    vec3 p = ray.pos + h.dist * ray.dir;
+    vec3 n = faceforward(h.normal, ray.dir, h.normal);
+    if (m.glassEmission.y > 0.) {
+      // Diffuse vertices already sampled this light explicitly.
+      if (!sampledLight) result += ray.throughput * m.glassEmission.y;
+      break;
+    }
+    sampledLight = false;
+    if (m.glassEmission.x != 0.) {
+      // Keep the original test grid, including its signed refractive indices.
+      float index = max(0.05, abs(m.glassEmission.x));
+      float eta = dot(h.normal,ray.dir) < 0. ? 1./index : index;
+      vec3 transmitted = refract(ray.dir, n, eta);
+      float f0 = sq((1.-index)/(1.+index));
+      float fresnel = f0 + (1.-f0)*pow(clamp(1.+dot(n,ray.dir),0.,1.),5.);
+      if (dot(transmitted, transmitted) < 0.5 || uniform01() < fresnel)
+        ray.dir = reflect(ray.dir,n);
+      else {
+        if (m.glassEmission.x < 0.) transmitted = -reflect(transmitted,n);
+        ray.dir = normalize(transmitted);
+      }
+      ray.throughput *= m.albedoChance.xyz;
+    } else if (uniform01() < m.albedoChance.w) {
+      vec3 mirror = reflect(ray.dir,n);
+      vec3 diffuse = normalize(n + sample_sphere(randomPair()));
+      ray.dir = normalize(mix(mirror,diffuse,sq(m.specularRoughness.w)));
+      ray.throughput *= m.specularRoughness.xyz;
+    } else {
+      ray.throughput *= m.albedoChance.xyz;
+      result += ray.throughput * directLight(p + n*min_dist, n);
+      ray.dir = normalize(n + sample_sphere(randomPair()));
+      sampledLight = true;
+    }
+    ray.pos = p + (dot(ray.dir,n) > 0. ? min_dist : -min_dist)*n;
+    if (i >= 3) {
+      float survival = clamp(max(max(ray.throughput.r,ray.throughput.g),ray.throughput.b),0.1,0.95);
+      if (uniform01() >= survival) break;
+      ray.throughput /= survival;
+    }
+  }
+  return result;
+}
+
+void main() {
+    uvec2 id = gl_LaunchIDEXT.xy;
+    uvec2 size = gl_LaunchSizeEXT.xy;
+    uint pixel = id.x + id.y * size.x;
+    vec3 sum = vec3(0.);
+    for (uint i=0; i<samples; ++i) {
+        rng = pixel ^ ((history + i + 1u) * 0x9e3779b9u);
+        vec2 uv = (2.*(vec2(id) + randomPair()) - vec2(size)) / float(size.x);
+        vec3 direction = normalize(paniniRay(uv));
+        // Consume the same lens samples as the compute renderer (zero aperture).
+        randomPair();
+        direction.z *= u_view[3].w;
+        Ray ray = Ray(u_view[3].xyz,normalize(mat3(u_view)*direction),vec3(1.));
+        sum += tracePath(ray);
+    }
+    if (history != 0u) sum += float(history)*pixels[pixel].rgb;
+    pixels[pixel] = vec4(sum/float(history + samples),1.);
+}

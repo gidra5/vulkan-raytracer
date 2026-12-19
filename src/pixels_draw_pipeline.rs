@@ -144,7 +144,7 @@ impl PixelsDrawPipeline {
         &self,
         image: Arc<dyn ImageViewAbstract>,
     ) -> Arc<PersistentDescriptorSet> {
-        let layout = self.pipeline.layout().set_layouts().get(0).unwrap();
+        let layout = self.pipeline.layout().set_layouts().first().unwrap();
         let sampler = Sampler::new(
             self.gfx_queue.device().clone(),
             SamplerCreateInfo {
