@@ -1,25 +1,20 @@
 [package]
 name = "vulkan-raytracer"
 version = "0.1.0"
-edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition = "2024"
 
 [dependencies]
-clap = "4.5"
+ash = "0.38"
+ash-window = "0.13"
+clap = { version = "4.6", features = ["derive"] }
+log = "0.4"
+pretty_env_logger = "0.6"
+winit = "0.30.13"
 
-log = "0.4.17"
-pretty_env_logger = "0.5.0"
-
-rand = "0.8.5"
-quaternion = "*"
-
-winit = "0.30"
-ash = { version = "0.38", features = ["linked", "debug"] }
-egui = "0.27"
-egui-winit = "0.27"
-egui-ash-renderer = { version = "0.2", features = ["dynamic-rendering"] }
-image = { version = "0.25", default-features = false, features = [
-  "png",
-  "jpeg",
-] }
+# Keep the scene and UI libraries available without building them for the window alone.
+egui = { version = "0.36", optional = true }
+egui-ash-renderer = { version = "0.13", optional = true }
+egui-winit = { version = "0.36", optional = true }
+image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg"] }
+quaternion = { version = "2", optional = true }
+rand = { version = "0.10", optional = true }
