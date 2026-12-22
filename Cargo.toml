@@ -18,3 +18,42 @@ egui-winit = { version = "0.36", optional = true }
 image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg"] }
 quaternion = { version = "2", optional = true }
 rand = { version = "0.10", optional = true }
+
+[lints.rust]
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+# Safety & documentation (code-style.md 2.4)
+undocumented_unsafe_blocks = "warn"
+
+# Traceable errors (code-style.md 5)
+unwrap_used = "warn"
+expect_used = "warn"
+map_err_ignore = "warn"
+result_unit_err = "warn"
+
+# Compact, flat control flow (code-style.md 2.1)
+manual_let_else = "warn"
+redundant_else = "warn"
+needless_continue = "warn"
+explicit_iter_loop = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_assert = "warn"
+match_bool = "warn"
+
+# Least power: visibility & mutability (code-style.md 4.3)
+needless_pass_by_ref_mut = "warn"
+trivially_copy_pass_by_ref = "warn"
+
+# Booleans, tech debt & build hygiene (code-style.md 1.5, 2.2; implementation.md 2)
+struct_excessive_bools = "warn"
+fn_params_excessive_bools = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+inline_always = "warn"
+cloned_instead_of_copied = "warn"
+flat_map_option = "warn"
+inefficient_to_string = "warn"
+rest_pat_in_fully_bound_structs = "warn"
