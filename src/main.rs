@@ -1,8 +1,8 @@
 mod vulkan;
 
-use clap::Parser;
 use std::error::Error;
-use vulkan::VulkanWindow;
+
+use clap::Parser;
 use winit::{
   application::ApplicationHandler,
   dpi::LogicalSize,
@@ -11,6 +11,8 @@ use winit::{
   keyboard::{Key, NamedKey},
   window::{Window, WindowId},
 };
+
+use vulkan::VulkanWindow;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 

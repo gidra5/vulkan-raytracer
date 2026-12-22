@@ -1,9 +1,10 @@
-use crate::Result;
 use ash::{Entry, khr, vk};
 use winit::{
   raw_window_handle::{HasDisplayHandle, HasWindowHandle},
   window::Window,
 };
+
+use crate::Result;
 
 // Keep the native handles and the dynamically loaded driver alive until surface teardown.
 struct Surface {
