@@ -25,7 +25,7 @@ Every authoritative fact—constants, config defaults, data layouts, binding sch
 ### 1.4 Native-first and minimal dependencies
 Prefer the standard library, idiomatic language features, and built-in tooling before adding third-party dependencies ([examples](code-style-examples.md#14-native-first-and-minimal-dependencies)).
 - **Copy small conveniences:** If only a small self-contained helper is needed from an external library, copy or adapt that code directly (with source attribution and license compliance) rather than adding a crate dependency.
-- **Whole-library threshold:** Introduce a third-party dependency only when most of its capability is genuinely used or it encapsulates non-trivial domain complexity (e.g., `ash`, `winit`, `gltf`).
+- **Adoption threshold (complexity vs. boilerplate):** Introduce a third-party dependency when most of its capability is genuinely used, it encapsulates non-trivial domain complexity (e.g., `ash`, `winit`, `gltf`), or the footprint of local helpers and repeated boilerplate grows large enough that an explicit dependency meaningfully reduces duplication and maintenance cost.
 - **Shallow dependency tree:** Keep the overall dependency graph small and shallow, avoiding crates that pull large transitive trees for narrow functionality.
 
 ### 1.5 Maintenance, trade-offs, and review discipline
