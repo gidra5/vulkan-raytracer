@@ -73,14 +73,169 @@ fn resolve_exposure(cfg: &ExposureConfig, auto: Option<f32>, hit_sky: bool) -> f
     cfg.manual_ev.exp2()
 }
 
-// Good: flat early returns + meaningful intermediate value keep every line compact and clear.
+// Good: flat early returns, single-line `let ... else` (no inner `;`), and a
+// meaningful intermediate value keep every line compact and clear.
 fn resolve_exposure(cfg: &ExposureConfig, auto: Option<f32>, hit_sky: bool) -> f32 {
-    if !cfg.enabled { return cfg.manual_ev.exp2(); }
-    let Some(ev) = auto else { return cfg.manual_ev.exp2(); };
-    if hit_sky { return cfg.sky_ev.exp2(); }
+  if !cfg.enabled {
+    return cfg.manual_ev.exp2();
+  }
+  
+  let Some(ev) = auto else { return cfg.manual_ev.exp2() };
+  if hit_sky {
+    return cfg.sky_ev.exp2();
+  }
 
-    let delta = (ev - cfg.manual_ev).clamp(-cfg.max_step, cfg.max_step);
-    (cfg.manual_ev + delta).exp2()
+  let delta = (ev - cfg.manual_ev).clamp(-cfg.max_step, cfg.max_step);
+
+  (cfg.manual_ev + delta).exp2()
+}
+
+// Bad: unbroken wall mixes distinct guards, action, sibling loops, and final return.
+fn build_edges(items: &[Item], known: &HashSet<String>) -> Vec<Edge> {
+  let mut edges = Vec::new();
+  for item in items {
+    let Item::Use(item_use) = item else { continue };
+    if item_use.is_test() {
+      continue;
+    }
+    let Some(root) = first_segment(&item_use.tree) else { continue };
+    if is_std_crate(&root) {
+      continue;
+    }
+    let target = resolve_target(&item_use.tree, known).filter(|t| t != &root);
+    if let Some(target) = target {
+      edges.push(Edge { from: root, to: target });
+    }
+  }
+  for edge in &mut edges {
+    normalize(edge);
+  }
+  edges
+}
+
+// Good: blank lines paragraph distinct guard groups, setup vs. loops,
+// sibling loops, and the final return/trailing value in block.
+fn build_edges(items: &[Item], known: &HashSet<String>) -> Vec<Edge> {
+  let mut edges = Vec::new();
+
+  for item in items {
+    let Item::Use(item_use) = item else { continue };
+    if item_use.is_test() {
+      continue;
+    }
+
+    let Some(root) = first_segment(&item_use.tree) else { continue };
+    if is_std_crate(&root) {
+      continue;
+    }
+
+    let target = resolve_target(&item_use.tree, known).filter(|t| t != &root);
+    if let Some(target) = target {
+      edges.push(Edge { from: root, to: target });
+    }
+  }
+
+  for edge in &mut edges {
+    normalize(edge);
+  }
+
+  edges
+}
+
+// Good (per-component vs. shared-setup grouping): keep single-use setup with
+// its call, separate sibling components, and separate shared setup from execution.
+let pool_info = vk::CommandPoolCreateInfo::default().queue_family_index(family);
+let pool = device.create_command_pool(&pool_info, None)?;
+
+let sem_info = vk::SemaphoreCreateInfo::default();
+let acquired = device.create_semaphore(&sem_info, None)?;
+
+let range = color_subresource_range();
+let barrier = base_image_barrier(image, range);
+
+device.cmd_pipeline_barrier(cmd, ..., &[barrier.new_layout(TRANSFER_DST)]);
+device.cmd_clear_color_image(cmd, image, TRANSFER_DST, &clear, &[range]);
+device.cmd_pipeline_barrier(cmd, ..., &[barrier.new_layout(PRESENT_SRC)]);
+
+// Bad: inlined argument forces `rustfmt` to split the field-access receiver across 3 sparse lines.
+self
+  .device
+  .reset_command_pool(self.pool, vk::CommandPoolResetFlags::empty())?;
+
+// Good: extract the argument (or receiver) so the call stays compact on one line.
+let reset_flags = vk::CommandPoolResetFlags::empty();
+self.device.reset_command_pool(self.pool, reset_flags)?;
+
+// Bad: multi-line `matches!` nested inside `||` creates sparse vertical wrapping.
+let skip = !dir.is_dir()
+  || matches!(
+    dir.file_name().and_then(|n| n.to_str()),
+    Some("target" | "assets" | "docs" | "shaders" | "crates" | ".git")
+  );
+
+// Good: separate the sub-expression (or move the finite set into a `const` LUT, 3.1).
+let name = dir.file_name().and_then(|n| n.to_str());
+let ignored = name.is_some_and(|n| IGNORED_DIRS.contains(&n));
+if !dir.is_dir() || ignored {
+  continue;
+}
+
+// Bad: inline field conversions and wrapped strings turn a small struct into sparse noise.
+Violation {
+  file: file.to_string(),
+  line,
+  rule: "2.1/let-else-semicolon",
+  message: "omit trailing `;` inside short `let ... else` so `rustfmt` \
+            keeps it on one line"
+    .into(),
+}
+
+// Good: compute fields into matching locals when the struct literal collapses onto
+// one line via field shorthand (place low-signal conversions like `.into()` or
+// `.to_string()` where wrapping breaks least; skip full extraction if the struct
+// still wraps across multiple lines).
+let file = file.to_string();
+let rule = "2.1/let-else-semicolon";
+let message = "omit trailing `;` inside short `let ... else` \
+               so `rustfmt` keeps it on one line";
+
+Violation { file, line, rule, message: message.into() }
+
+// Good (short guard blocks under stock `rustfmt`): omit the inner `;` in short
+// `let ... else` guards so `rustfmt` keeps them single-line natively (value-returning
+// `if cond { a } else { b }` also stays single-line). Stock `rustfmt` expands bare
+// single-arm `if` and statement `if/else`—accept that over `#[rustfmt::skip]` noise.
+let Some(extent) = swapchain_extent(&caps, size) else { return Ok(()) };
+let base_dt = if shutter.time > 0.0 { shutter.time } else { frame_dt };
+
+// Bad: multi-line `if` condition forces `{` onto its own line.
+if !extensions
+  .iter()
+  .any(|ext| ext.extension_name_as_c_str() == Ok(khr::swapchain::NAME))
+{
+  continue;
+}
+
+// Good: extract the predicate into a meaningful intermediate value.
+let missing_swapchain = !extensions
+  .iter()
+  .any(|ext| ext.extension_name_as_c_str() == Ok(khr::swapchain::NAME));
+if missing_swapchain {
+  continue;
+}
+
+// Bad: wrapped `if let` chain drops `{` onto its own line.
+if let Some(target) = resolve_module_target(module, &segments, known)
+  && target != module
+{
+  deps.insert(target);
+}
+
+// Good: filter the `Option` into a local so `if let` stays single-line.
+let target = resolve_module_target(module, &segments, known)
+  .filter(|target| target != module);
+if let Some(target) = target {
+  deps.insert(target);
 }
 
 // Bad: two-line closure without an explicit body.
@@ -118,13 +273,17 @@ impl Degrees {
 }
 
 fn exposure(shutter: Duration, fov: Radians, visible: bool) -> f32 {
-    if !visible { return 0.0; }
-    ...
+  if !visible {
+    return 0.0;
+  }
+  ...
 }
 
 // Good (single-use branch condition): name for the positive trigger to avoid `!`.
 let occluded = shadow_t < light_distance;
-if occluded { return Vec3::ZERO; }
+if occluded {
+  return Vec3::ZERO;
+}
 
 // Good (multiple polarities): keep the positive connotation (`visible`) for shared state.
 if visible { shade_surface(hit) } else { sample_sky(ray.dir) }
@@ -135,6 +294,55 @@ if visible { shade_surface(hit) } else { sample_sky(ray.dir) }
 ## 2.3 Variable scope, shadowing, and code blocks
 
 ```rust
+// Bad: `format` stays `mut` for the entire function for a single conditional tweak.
+let mut format = *formats
+  .iter()
+  .find(|f| f.format == PREFERRED_FORMAT)
+  .or(formats.first())
+  .ok_or("No Vulkan surface formats available")?;
+if format.format == vk::Format::UNDEFINED {
+  format.format = PREFERRED_FORMAT;
+}
+// ... 40 lines using `format` read-only ...
+
+// Good (eliminate conditional `mut` with a block-level early exit):
+let format = 'format: {
+  let selected = *formats
+    .iter()
+    .find(|f| f.format == PREFERRED_FORMAT)
+    .or(formats.first())
+    .ok_or("No Vulkan surface formats available")?;
+  if selected.format != vk::Format::UNDEFINED {
+    break 'format selected;
+  }
+
+  vk::SurfaceFormatKHR { format: PREFERRED_FORMAT, ..selected }
+};
+
+// Bad: `neighbors` stays `mut` through downstream read-only traversal after setup.
+let mut neighbors = vec![Vec::new(); nodes.len()];
+for (i, node) in nodes.iter().enumerate() {
+  for &j in &node.edges {
+    neighbors[i].push(j);
+    neighbors[j].push(i);
+  }
+}
+// ... downstream DFS reads `neighbors` only, never mutates it ...
+
+// Good (genuine setup mutation, e.g., building/sorting a collection): wrap in a
+// value-returning block so downstream code receives an immutable binding.
+let neighbors = {
+  let mut adj = vec![Vec::new(); nodes.len()];
+  for (i, node) in nodes.iter().enumerate() {
+    for &j in &node.edges {
+      adj[i].push(j);
+      adj[j].push(i);
+    }
+  }
+
+  adj
+};
+
 // Good (short, same-screen steps): flat code with shadowing; `info` is an explicit clutter
 // fallback because `uniform_buffer_create_info` adds no signal right above `let ubo = ...`.
 let info = vk::BufferCreateInfo::default().size(ubo_bytes).usage(vk::BufferUsageFlags::UNIFORM_BUFFER);
@@ -419,12 +627,23 @@ pub fn push_camera(device: &ash::Device, cmd: vk::CommandBuffer, layout: vk::Pip
 ## 4.2 Two-tier discipline
 
 ```rust
-// Cold / orchestration path: optimize for readability and intent.
-pub fn active_light_names(lights: &[AreaLight]) -> Vec<&str> {
-    lights.iter().filter(|light| light.enabled).map(|light| light.name.as_str()).collect()
+// Bad (cold path): threading a caller-owned `out: &mut Vec` buffer across a cold API.
+pub fn active_light_names(lights: &[AreaLight], out: &mut Vec<&str>) {
+  for light in lights {
+    if light.enabled {
+      out.push(light.name.as_str());
+    }
+  }
 }
 
-// Hot / system path: caller-owned output slice, zero per-call allocation, flat indexed loop.
+// Good (cold / orchestration path): return `Vec<T>` / `Result<Vec<T>, E>` directly
+// (private recursive accumulators like tree traversals are fine to thread `&mut Vec`).
+pub fn active_light_names(lights: &[AreaLight]) -> Vec<&str> {
+  lights.iter().filter(|light| light.enabled).map(|light| light.name.as_str()).collect()
+}
+
+// Hot / system path (per-frame loops, BVH/sampling kernels, GPU upload):
+// caller-owned output slice, zero per-call allocation, flat indexed loop.
 pub fn fill_light_weights(powers: &[f32], areas: &[f32], inv_total_flux: f32, out: &mut [f32]) {
     debug_assert_eq!(powers.len(), areas.len());
     debug_assert_eq!(powers.len(), out.len());
@@ -489,7 +708,8 @@ pub fn load_shader(path: &Path) -> Result<Vec<u32>, ()> {
     parse_spirv(&bytes).map_err(|_| ())
 }
 
-// Good: structured, traceable error preserving both context and underlying source.
+// Good (structured library error with `thiserror`; at app/CLI edges use contextual
+// errors like `anyhow::Context::with_context`).
 #[derive(Debug, thiserror::Error)]
 pub enum ShaderError {
     #[error("failed to read shader `{path}`")]
@@ -503,6 +723,14 @@ pub fn load_shader(path: &Path) -> Result<Vec<u32>, ShaderError> {
         .map_err(|source| ShaderError::Read { path: path.to_path_buf(), source })?;
     parse_spirv(&bytes)
         .map_err(|reason| ShaderError::InvalidSpirv { path: path.to_path_buf(), reason })
+}
+
+// Good (intentional ignore in best-effort teardown): explicit `let _ =` with rationale.
+impl Drop for VulkanWindow {
+    fn drop(&mut self) {
+        // Best-effort sync before teardown; Drop cannot propagate a device-lost error.
+        let _ = unsafe { self.device.device_wait_idle() };
+    }
 }
 ```
 
@@ -564,10 +792,11 @@ fn upload_bytes(buf: &mut GpuBuffer, offset_bytes: u64, align_bytes: u64, bytes:
 ## 7. Testing Style
 
 ```rust
-// Bad: vague name, asserts on private field, copy-pasted boundary cases.
+// Bad: vague name, tautological pass-through check, and copy-pasted boundary cases.
 #[test]
 fn test_ema() {
     let cfg = TemporalConfig { effective_samples: 0.0 };
+    assert_eq!(cfg.effective_samples, 0.0); // tautology: tests field read, not logic
     assert!((ema_alpha(cfg.effective_samples) - 1.0).abs() < 1e-6);
     let cfg2 = TemporalConfig { effective_samples: 1.0 };
     assert!((ema_alpha(cfg2.effective_samples) - 0.5).abs() < 1e-6);

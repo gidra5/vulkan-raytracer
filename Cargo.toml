@@ -31,9 +31,6 @@ unreachable_pub = "warn"
 unused_qualifications = "warn"
 
 [workspace.lints.clippy]
-# Safety & documentation (code-style.md 2.4)
-undocumented_unsafe_blocks = "warn"
-
 # Traceable errors (code-style.md 5)
 unwrap_used = "warn"
 expect_used = "warn"

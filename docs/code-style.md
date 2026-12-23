@@ -25,12 +25,12 @@ Every authoritative fact—constants, config defaults, data layouts, binding sch
 ### 1.4 Native-first and minimal dependencies
 Prefer the standard library, idiomatic language features, and built-in tooling before adding third-party dependencies ([examples](code-style-examples.md#14-native-first-and-minimal-dependencies)).
 - **Copy small conveniences:** If only a small self-contained helper is needed from an external library, copy or adapt that code directly (with source attribution and license compliance) rather than adding a crate dependency.
-- **Adoption threshold (complexity vs. boilerplate):** Introduce a third-party dependency when most of its capability is genuinely used, it encapsulates non-trivial domain complexity (e.g., `ash`, `winit`, `gltf`), or the footprint of local helpers and repeated boilerplate grows large enough that an explicit dependency meaningfully reduces duplication and maintenance cost.
+- **Adoption threshold (complexity vs. boilerplate):** Introduce a third-party dependency when most of its capability is genuinely used, it encapsulates non-trivial domain complexity, or the footprint of local helpers and repeated boilerplate grows large enough that an explicit dependency meaningfully reduces duplication and maintenance cost.
 - **Shallow dependency tree:** Keep the overall dependency graph small and shallow, avoiding crates that pull large transitive trees for narrow functionality.
 
 ### 1.5 Maintenance, trade-offs, and review discipline
 - **Critical thinking and trade-off re-evaluation:** Every guideline here sits between competing extremes—weigh the actual trade-off for the situation and choose the best compromise rather than pushing any rule to an extreme. Periodically re-evaluate past compromises as the project evolves, because assumptions that once justified an optimization, abstraction, or split may no longer hold.
-- **Coarse during implementation, thorough once working:** Follow these principles coarsely while building so style polish never stalls progress. Once an implementation is complete and verified working, run an in-depth style and structure pass (tracking dirty/modified files so unchanged areas are not re-audited unnecessarily).
+- **Coarse during implementation, thorough once working:** Follow these principles coarsely on active changes while building so style polish never stalls progress. Once an implementation is complete and verified working, run a thorough project-wide semantic style and structure pass so style stays consistent across the codebase rather than drifting around older code.
 - **Defer mechanical checks to tooling:** Rely on `rustfmt`, `clippy`, and compiler lints for mechanical formatting and hygiene rather than policing them by hand. Keep automated lints conservative with near-zero false positives so every warning is directly actionable; never suppress a lint without a brief justification.
 - **Zero accumulated tech debt:** Actively remove dead code, unused config flags, obsolete branches, and abandoned functionality as designs evolve. Keep exploratory alternatives in separate branches rather than piling unmaintained toggles onto the main path.
 
@@ -39,24 +39,25 @@ Prefer the standard library, idiomatic language features, and built-in tooling b
 ## 2. Formatting, Naming, Scope & Comments
 
 ### 2.1 Compact formatting, meaningful intermediate values, and sparse lines
-Prefer compact, well-utilized lines under `rustfmt` (use `#[rustfmt::skip]` only sparingly when aligned tables genuinely read better), and group statements into logical phases separated by single blank lines ([examples](code-style-examples.md#21-compact-formatting-and-meaningful-intermediate-values)).
+Prefer compact, well-utilized lines under `rustfmt` (use `#[rustfmt::skip]` only sparingly when aligned tables genuinely read better). Group statements into logical phases separated by single blank lines ([examples](code-style-examples.md#21-compact-formatting-and-meaningful-intermediate-values)).
 
-When formatting breaks code into many sparse 1–2 token lines or hard-to-scan chains, restructure equivalently so it formats compactly:
-- Decompose complex expressions into **meaningful intermediate values** so each line names one clear quantity and both expressions stay compact.
-- Flatten nested branches with early returns, or flatten the conditions themselves (e.g., tuple `match`, `let ... else`, or combined predicates) when early return does not fit cleanly.
-- **Multi-line closures:** Whenever a closure spans more than one line—even if the return expression fits on one line (params on line 1, body on line 2)—use an explicit `{ ... }` body:
+When formatting breaks code into sparse 1–2 token lines, dangling braces, or hard-to-scan chains, restructure equivalently so it formats compactly:
+- Decompose complex or wrapped expressions into **meaningful intermediate values** whenever doing so eliminates sparse wrapping or collapses a call, condition, or struct literal cleanly; place low-signal conversions and operations where they cause the least wrapping.
+- Flatten nested branches with early returns (including labeled block exits) or simpler conditions when early return does not fit cleanly.
+- **Short guard blocks:** Keep short guards on one line wherever stock `rustfmt` supports it rather than fighting `rustfmt` with `#[rustfmt::skip]`.
+- **Multi-line closures:** Whenever a closure spans more than one line, use an explicit `{ ... }` body:
 
 ```rust
 let weights: Vec<f32> = lights.iter().map(|light| {
-    light.power * light.area * inv_total_flux
+  light.power * light.area * inv_total_flux
 }).collect();
 ```
 
 ### 2.2 Naming and type-encoded distinctions
-- **Tight domain naming:** Prefer concise domain names (`mesh`, `sample`, `weight`, `stride`), single-word where clear, and full words over abbreviations unless the abbreviation is standard domain/ecosystem convention (`fov`, `dt`, `pdf`, `vk`, `cmd`, `ubo`, `n`, `wi`, `wo`). Fall back to generic locals (`info`, `tmp`, `next`) only when a domain name would merely repeat adjacent context or cannot be stated reasonably concisely without hurting line compactness (2.1) ([examples](code-style-examples.md#22-naming-and-type-encoded-distinctions)).
-- **Types over typed names (and countering type-schema bloat):** Encode units, coordinate spaces, and distinct IDs in **enforced types** (`Duration`, `Radians`, `WorldPos`, `MeshId`) so variable names stay short and clean; use unit/space suffixes (`size_bytes`, `fov_rad`) only where the type system or boundary erases that distinction (raw `#[repr(C)]` GPU structs, FFI `u64` offsets, shaders, or non-distinct aliases). Introduce a newtype/value type over a primitive + assertion (5) only when it passes the **low unwrap-tax gate**—callers mostly store, pass, index, or call methods on the type rather than immediately unwrapping `.0` for raw arithmetic—**and** meets at least one justification:
-  1. *Confusable domain noun:* names a domain unit, coordinate space, entity, or handle sharing the same underlying primitive with another concept across a struct or API boundary (e.g., `Radians` vs. `Degrees`, `WorldPos` vs. `ViewPos`, `MeshId` vs. `MaterialId`).
-  2. *Cross-boundary repetition:* enforces an invariant (even a structural or mathematical one like `UnitVec3` or `NonEmptySlice`) that would otherwise be re-asserted at ≥ 3 cross-module boundaries.
+- **Tight domain naming:** Prefer concise domain names, single-word where clear, and full words over abbreviations unless the abbreviation is standard domain/ecosystem convention (`fov`, `dt`, `pdf`, `vk`, `cmd`). Fall back to generic locals (`info`, `tmp`, `next`) only when a domain name would merely repeat adjacent context or hurt line compactness (2.1) ([examples](code-style-examples.md#22-naming-and-type-encoded-distinctions)).
+- **Types over typed names (and countering type-schema bloat):** Encode units, coordinate spaces, and distinct IDs in **enforced types** so variable names stay short and clean; use unit/space suffixes only where the type system or boundary erases that distinction (raw `#[repr(C)]` structs, FFI offsets, shaders, or non-distinct aliases). Introduce a newtype/value type over a primitive + assertion (5) only when it passes the **low unwrap-tax gate**—callers mostly store, pass, index, or call methods on the type rather than immediately unwrapping `.0` for raw arithmetic—**and** meets at least one justification:
+  1. *Confusable domain noun:* names a domain unit, coordinate space, entity, or handle sharing the same underlying primitive with another concept across a struct or API boundary.
+  2. *Cross-boundary repetition:* enforces an invariant that would otherwise be re-asserted at ≥ 3 cross-module boundaries.
 
 ```rust
 // Internal Rust API: enforced domain types keep names clean and prevent unit/space mix-ups.
@@ -68,22 +69,25 @@ pub fn camera_ray(origin: WorldPos, fov: Radians, timeout: Duration) -> Ray { ..
 pub fn allocate_buffer(size_bytes: u64, align_bytes: u64) -> Result<GpuBuffer, GpuError> { ... }
 ```
 
-- **Booleans:** Name state/field booleans positively for what `true` means (`visible`, `active`, `dirty`—never `not_visible`). For a single-use branch condition, name the local for the positive check outcome so the branch avoids negation; when the same boolean is checked in both polarities across multiple sites, prefer the positive connotation (`visible`). Use `is_`/`has_` on predicate methods (`is_empty()`, `has_alpha()`) per Rust convention:
+- **Booleans:** Name state/field booleans positively for what `true` means (`visible`, `active`, `dirty`—never `not_visible`). For a single-use branch condition, name the local for the positive check outcome so the branch avoids negation; when checked in both polarities across multiple sites, prefer the positive connotation. Use `is_`/`has_` on predicate methods per Rust convention:
 
 ```rust
 let occluded = depth > hit_depth;
-if occluded { return Vec3::ZERO; } // single-use condition: reads without `!`
+if occluded {
+  return Vec3::ZERO;
+} // single-use condition: reads without `!`
 ```
 
 ### 2.3 Variable scope, shadowing, and code blocks
 Keep variable declarations close to their usage—ideally within the same screen—so short local names stay obvious from context ([examples](code-style-examples.md#23-variable-scope-shadowing-and-code-blocks)).
-- **Short, immediate-use steps:** Keep them flat and freely shadow short local names across consecutive steps (e.g., `let info = ...;` immediately before `create_buffer(..., &info)`) instead of adding artificial scopes solely to prevent collisions. Value-returning block expressions (`let x = { ... };`) remain useful when bundling local setup improves readability.
-- **Large multi-screen phases with distant usage:** Group the phase inside a `{ ... }` block so its temporaries cannot bleed into later phases across screens.
+- **Tightly scoped mutability (preferred over flat formatting):** Prefer pure expressions or labeled block early exits over conditional `let mut` reassignments. When initialization genuinely requires mutation, wrap the setup in a value-returning `{ ... }` block so downstream code receives an immutable binding.
+- **Short, immediate-use steps:** Otherwise keep short consecutive steps flat and shadow short local names freely instead of adding artificial scopes solely to prevent collisions.
+- **Multi-screen phases:** Wrap long phases with distant temporaries in `{ ... }` blocks so setup locals cannot bleed across screens.
 
 ### 2.4 Comments on contracts and deviations
-- Put doc comments (`///`) on structs, enums, traits, config fields, and public APIs, and `// SAFETY:` on every `unsafe` block stating the upheld invariant.
-- Omit comments that narrate obvious implementation steps.
-- Inside implementation bodies, brief comments (1–2 lines) **are** justified whenever the code deviates from the obvious or simpler approach (1.2)—for example, a precision cast to prevent cancellation or choosing linear search over binary search after profiling. Put longer derivations or design rationale in `docs/` ([examples](code-style-examples.md#24-comments-on-contracts-and-deviations)).
+- Put doc comments (`///`) on structs, enums, traits, config fields, and public APIs.
+- Omit comments that narrate obvious implementation steps or routine `unsafe`/FFI calls.
+- **Document intentional deviations and trade-offs:** Inside implementation bodies, write a brief comment (1–2 lines) whenever code deliberately deviates from the obvious approach (1.2), makes an intentional guideline trade-off (1.5), or relies on a non-obvious invariant—so future readers do not accidentally undo it. Put longer derivations or design rationale in `docs/` ([examples](code-style-examples.md#24-comments-on-contracts-and-deviations)).
 
 ---
 
@@ -133,17 +137,17 @@ Keep core domain logic—math, planning, data transformations, scheduling, and m
 
 ### 4.2 Two-tier discipline: system/hot-path vs. domain/app code
 Separate style trade-offs by execution tier rather than forcing one extreme across the entire codebase ([examples](code-style-examples.md#42-two-tier-discipline)):
-- **Domain, orchestration, and cold-path code** optimizes first for readability, clarity, and low cognitive load—idiomatic iterators, ergonomic collections, and direct expression of intent.
-- **System, library, and measured hot-path code** (per-frame loops, allocators, BVH/sampling kernels, GPU upload/command recording) prioritizes predictable memory layout, caller-owned/reusable buffers, zero unintended allocations, and indexed/direct loops—without leaking those ergonomics into cold application code.
+- **Domain, orchestration, and cold-path code** optimizes for readability and direct intent—idiomatic iterators and direct return values rather than caller-owned output parameters.
+- **System, library, and measured hot-path code** prioritizes predictable memory layout, reusable caller-owned buffers, zero unintended allocations, and direct indexed loops—without leaking out-parameter patterns into cold code.
 
 ### 4.3 Least power: parameters, visibility, and mutability
 Expose and request the minimum capability needed, balanced against syntactic clutter ([examples](code-style-examples.md#43-least-power-parameters-visibility-and-mutability)):
 - **Parameters (using the sparsity criterion, 2.1):**
-  1. *Zero-plumbing narrowing:* Pass an existing sub-struct (`&cfg.shutter` from 3.3) or 1–3 values whenever the signature stays compact on one line.
+  1. *Zero-plumbing narrowing:* Pass an existing sub-struct or 1–3 values whenever the signature stays compact on one line.
   2. *Keep cohesive structs:* When a function already depends on a cohesive struct `S` and uses several of its fields, pass `&S` directly rather than unpacking into a wrapped argument list or inventing a single-use wrapper.
   3. *New parameter struct `P`:* Introduce `P` only when it removes a cross-module edge (3.2), eliminates unrelated state construction in callers/tests, or groups fields that move and change together across 2+ functions (3.1).
 - **Visibility:** Keep fields, functions, and modules private by default; widen to `pub(crate)` or `pub` only when it genuinely simplifies callers or defines a real boundary. Avoid trivial pass-through getters/setters that merely mirror a field—either keep the field private behind invariant-preserving methods (1.3), or if no invariant exists, make the field `pub` directly.
-- **Mutability:** Default to immutable bindings and shared references (`&T`); introduce `mut` / `&mut T` only at the narrowest scope where mutation is actually required.
+- **Mutability:** Default to immutable bindings and shared references (`&T`); eliminate conditional reassignment and confine setup-only mutation to value-returning blocks (2.3).
 
 ---
 
@@ -151,17 +155,17 @@ Expose and request the minimum capability needed, balanced against syntactic clu
 
 Distinguish **operational errors** (expected external/runtime failures—returned as structured `Result`) from **programming errors** (broken internal invariants—enforced via types per 2.2 or assertions below) ([examples](code-style-examples.md#5-invariants-and-error-handling)).
 
-| Mechanism | Use for | Active in `--release`? |
-| --- | --- | --- |
-| `Result<T, E>` | Operational failures: files, external formats, CLI/config, runtime/API errors (`thiserror` in libraries, `anyhow` at app/CLI edges) | Yes |
-| `debug_assert!` | App-internal invariants (math domains, unit vectors, state assumptions), exercised in tests and verification builds | No |
-| `assert!` | Cheap host/system-hazard guards where continuing could corrupt hardware/host state, hang drivers, or violate FFI safety | Yes |
-| `const` assert | Compile-time invariants (struct sizes, alignments, offsets) | Compile time |
-| `unreachable!()` | Logically impossible branches (avoid `unreachable_unchecked()`) | Yes |
+| Mechanism        | Use for                                                                                                                        | Active in `--release`? |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `Result<T, E>`   | Operational failures: files, external formats, CLI/config, runtime/API errors (typed errors in libraries, contextual at edges) | Yes                    |
+| `debug_assert!`  | App-internal invariants (math domains, unit vectors, state assumptions), exercised in tests and verification builds            | No                     |
+| `assert!`        | Cheap host/system-hazard guards where continuing could corrupt hardware/host state, hang drivers, or violate FFI safety        | Yes                    |
+| `const` assert   | Compile-time invariants (struct sizes, alignments, offsets)                                                                    | Compile time           |
+| `unreachable!()` | Logically impossible branches (avoid `unreachable_unchecked()`)                                                                | Yes                    |
 
 **Traceable error discipline:**
-- **No opaque errors:** Preserve underlying causes (`#[source]` / `#[from]` in `thiserror`, `.with_context(...)` in `anyhow`) and attach actionable context (operation, path, or identifier). Avoid bare `Result<T, ()>`, `Option` where callers need the failure reason, or mapping errors in a way that discards the original cause.
-- **Never swallow errors silently:** Either handle a specific expected failure explicitly, propagate it with context, or log it. Intentional ignores (e.g., best-effort teardown in `Drop`) must be explicit (`let _ = ...;`) with a brief comment when non-obvious.
+- **No opaque errors:** Preserve underlying causes and attach actionable context (operation, path, or identifier); avoid bare unit errors, cause-discarding mappings, or `Option` where callers need the failure reason.
+- **Never swallow errors silently:** Handle expected failures explicitly, propagate with context, or log them. Make intentional ignores explicit (`let _ = ...;`) with a brief comment when non-obvious.
 
 ---
 
@@ -184,10 +188,10 @@ pub fn ema_alpha(effective_samples: f32) -> f32 {
 
 ## 7. Testing Style
 
-Keep tests as clean, readable, and intentional as production code ([examples](code-style-examples.md#7-testing-style)); broader verification strategy (fuzzing, property/differential/visual testing) lives in testing methodology docs.
+Keep tests as clean, readable, and intentional as production code ([examples](code-style-examples.md#7-testing-style)); broader verification strategy lives in testing methodology docs.
 - **Observable contracts, not internals:** Assert on public outputs, state transitions, and invariants rather than private fields so refactoring internals does not break valid tests.
-- **Flat and self-contained:** Use native `#[test]` and standard assertions (`assert_eq!`) directly; avoid deep fixture hierarchies or hidden shared mutable state that obscures test setup.
-- **Behavior-stating names:** Name each test for the contract and condition under test (e.g., `minimized_surface_defers_swapchain_creation`), never generic labels (`test_swapchain_1`).
-- **Deterministic, minimal inputs:** Use fixed inputs, explicit seeds, or injected clocks rather than wall-clock sleeps or incidental environment state. Compress repetitive boundary cases into small inline case tables (or property tests when behavior should hold across arbitrary constants).
-- **Meaningful tests:** Test non-trivial logic, invariants, edge cases, and confirmed regressions—not tautologies (e.g., that a loop loops, trivial arithmetic adds, or pass-through getters return a field)—and assert on meaningful output correctness rather than mere crash freedom.
-- **Production clarity bar:** Apply compact formatting, clear naming, and single-source helpers to tests as well; relaxing error propagation (`unwrap()`/`expect()`) is fine in test setup and assertions since panicking is the failure signal.
+- **Flat and self-contained:** Use native `#[test]` and standard assertions directly; avoid deep fixture hierarchies or hidden shared mutable state.
+- **Behavior-stating names:** Name each test for the contract and condition under test rather than generic labels.
+- **Deterministic, minimal inputs:** Use fixed inputs, explicit seeds, or injected clocks rather than sleeps or incidental environment state; compress repetitive boundary cases into small inline tables.
+- **Meaningful tests:** Test non-trivial logic, invariants, edge cases, and confirmed regressions—not tautologies—and assert on meaningful output correctness rather than mere crash freedom.
+- **Production clarity bar:** Apply compact formatting, clear naming, and single-source helpers to tests as well; `unwrap()`/`expect()` is fine in test setup and assertions since panicking is the failure signal.

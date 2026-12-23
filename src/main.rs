@@ -1,6 +1,7 @@
 mod vulkan;
 
 use std::error::Error;
+use std::ffi::CStr;
 
 use clap::Parser;
 use winit::{
@@ -8,14 +9,17 @@ use winit::{
   dpi::LogicalSize,
   event::WindowEvent,
   event_loop::{ActiveEventLoop, EventLoop},
-  keyboard::{Key, NamedKey},
+  keyboard::NamedKey,
   window::{Window, WindowId},
 };
 
 use vulkan::VulkanWindow;
 
+const APP_NAME: &CStr = c"Vulkan Raytracer";
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// Command-line options for the windowed renderer.
 #[derive(Parser)]
 struct Args {
   /// Exit after Vulkan successfully presents the first frame.
@@ -23,22 +27,25 @@ struct Args {
   smoke_test: bool,
 }
 
+/// Keeps the exit result across window suspension and recreation.
 struct App {
   args: Args,
-  window: Option<VulkanWindow>,
+  renderer: Option<VulkanWindow>,
   result: Result<()>,
 }
 
 impl App {
   fn open(event_loop: &ActiveEventLoop) -> Result<VulkanWindow> {
     let attributes = Window::default_attributes()
-      .with_title("Vulkan Raytracer")
+      .with_title(APP_NAME.to_str()?)
       .with_inner_size(LogicalSize::new(1280, 720))
       .with_visible(false);
-    let window = VulkanWindow::new(event_loop.create_window(attributes)?)?;
-    window.window().set_visible(true);
-    window.window().request_redraw();
-    Ok(window)
+    let window = event_loop.create_window(attributes)?;
+    let renderer = VulkanWindow::new(window)?;
+    renderer.window().set_visible(true);
+    renderer.window().request_redraw();
+
+    Ok(renderer)
   }
 
   fn finish(&mut self, event_loop: &ActiveEventLoop, result: Result<()>) {
@@ -49,16 +56,18 @@ impl App {
 
 impl ApplicationHandler for App {
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-    if self.window.is_none() {
-      match Self::open(event_loop) {
-        Ok(window) => self.window = Some(window),
-        Err(error) => self.finish(event_loop, Err(error)),
-      }
+    if self.renderer.is_some() {
+      return;
+    }
+
+    match Self::open(event_loop) {
+      Ok(renderer) => self.renderer = Some(renderer),
+      Err(error) => self.finish(event_loop, Err(error)),
     }
   }
 
   fn suspended(&mut self, _: &ActiveEventLoop) {
-    self.window = None;
+    self.renderer = None;
   }
 
   fn window_event(
@@ -67,25 +76,22 @@ impl ApplicationHandler for App {
     id: WindowId,
     event: WindowEvent,
   ) {
-    let Some(window) = &mut self.window else {
-      return;
-    };
-    if id != window.window().id() {
+    let Some(renderer) = &mut self.renderer else { return };
+    if id != renderer.window().id() {
       return;
     }
 
     match event {
       WindowEvent::CloseRequested => event_loop.exit(),
-      WindowEvent::KeyboardInput { event, .. }
-        if event.state.is_pressed()
-          && event.logical_key == Key::Named(NamedKey::Escape) =>
-      {
-        event_loop.exit();
+      WindowEvent::KeyboardInput { event, .. } => {
+        if event.state.is_pressed() && event.logical_key == NamedKey::Escape {
+          event_loop.exit();
+        }
       }
       WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-        window.resize();
+        renderer.resize();
       }
-      WindowEvent::RedrawRequested => match window.draw() {
+      WindowEvent::RedrawRequested => match renderer.draw() {
         Ok(true) if self.args.smoke_test => self.finish(event_loop, Ok(())),
         Ok(_) => {}
         Err(error) => self.finish(event_loop, Err(error)),
@@ -98,15 +104,14 @@ impl ApplicationHandler for App {
 fn main() -> Result<()> {
   pretty_env_logger::init();
   let args = Args::parse();
-  let mut app = App {
-    result: if args.smoke_test {
-      Err("Window closed before the first frame was presented".into())
-    } else {
-      Ok(())
-    },
-    args,
-    window: None,
+  let result = if args.smoke_test {
+    Err("Window closed before the first frame was presented".into())
+  } else {
+    Ok(())
   };
+
+  let mut app = App { args, renderer: None, result };
   EventLoop::new()?.run_app(&mut app)?;
+
   app.result
 }
