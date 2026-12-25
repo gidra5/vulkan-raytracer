@@ -15,8 +15,10 @@ Vulkan raytracer in Rust (edition 2024, `ash`, `winit`), with an isolated `xtask
 ## Required Reading Before Editing
 
 - **All Rust code:** read [docs/code-style.md](docs/code-style.md) before writing or editing code.
+- **Architecture, crates, concurrency, or rendering pipeline design:** read [docs/architecture.md](docs/architecture.md).
+- **Hot paths, modeling, benchmarking, profiling, or optimization:** read [docs/performance.md](docs/performance.md), use [docs/performance-model.md](docs/performance-model.md) for analytical modeling and residual diagnosis, and consult [docs/performance-techniques.md](docs/performance-techniques.md) for data structures and optimization patterns.
 - **GPU layouts, shaders, or crate/dependency changes:** also read [docs/implementation.md](docs/implementation.md).
-- **Unfamiliar rules or polish passes:** consult [docs/code-style-examples.md](docs/code-style-examples.md).
+- **Unfamiliar style rules or polish passes:** consult [docs/code-style-examples.md](docs/code-style-examples.md).
 
 ## Workflow & Guardrails
 
