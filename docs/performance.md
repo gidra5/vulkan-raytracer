@@ -29,7 +29,7 @@ Performance in a stochastic renderer is never a single scalar. Evaluate every te
 4. **Power & efficiency** (GPU power draw, Joules per frame).
 5. **Engineering & build cost** (code complexity, portability, compile time).
 
-Respect the active budgeting contract ([architecture.md 1.5](architecture.md#15-budgets-responsiveness-and-graceful-degradation)): **Perf-priority** optimizes quality subject to strict frame-time and VRAM ceilings; **Quality-priority** minimizes wall-clock time and energy to reach a target error/variance threshold.
+Respect the active budgeting contract when enabled ([architecture-backlog.md 7](architecture-backlog.md#7-hybrid-pipeline-contracts--perfquality-budgeting)): **Perf-priority** optimizes quality subject to strict frame-time and VRAM ceilings; **Quality-priority** minimizes wall-clock time and energy to reach a target error/variance threshold.
 
 ### 1.4 The 10-point hardware cost checklist
 Account explicitly for all ten hardware costs when designing or reviewing any hot subsystem or GPU pass:
@@ -147,7 +147,7 @@ Never jump directly to shader assembly or micro-optimizations before isolating t
 | GPU low Occupancy, high Long Scoreboard / spills | Nsight shader stats (VGPRs/thread, local mem) | Oversized ray payload, dynamic local arrays, monolithic megakernel | Shrink payload, split into wavefront passes, short-stack/restart trail ([techniques 3](performance-techniques.md#3-ray-queries--spatial-acceleration-structures), [10](performance-techniques.md#10-stacks--recursion-elimination)) |
 | High RT time, low active-lane efficiency | Nsight Graphics RT divergence & traversal stats | Incoherent secondary rays, expensive `any-hit`, degraded refit BVH | SER (`HitObject`), wavefront sort/compact, opaque/OMM flags, rebuild BVH ([techniques 3](performance-techniques.md#3-ray-queries--spatial-acceleration-structures)) |
 | High P99/P99.9 spikes despite low median | PresentMon / Tracy frame histogram | Runtime shader compile, heap resize/alloc, TLAS spike, OS page fault | `VkPipelineCache`, pre-allocated arenas/rings, async BLAS/TLAS builds ([techniques 7](performance-techniques.md#7-arenas--custom-allocators-cpu--gpu), [8](performance-techniques.md#8-cyclic--ring-buffers)) |
-| Neural pass slower than isolated `trtexec` | Nsight Systems Vulkan + CUDA timeline | Cross-API sync stalls, CPU waits, NCHW↔NHWC transpose copies | Shared timeline semaphores, CUDA Graphs, native NHWC shader writes ([architecture.md 5.4](architecture.md#54-neural-rendering-and-vulkancuda-interop-boundary)) |
+| Neural pass slower than isolated `trtexec` | Nsight Systems Vulkan + CUDA timeline | Cross-API sync stalls, CPU waits, NCHW↔NHWC transpose copies | Shared timeline semaphores, CUDA Graphs, native NHWC shader writes ([architecture-backlog.md 10](architecture-backlog.md#10-neural-rendering--vulkancuda-interop)) |
 
 ---
 

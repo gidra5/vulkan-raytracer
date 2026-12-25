@@ -2,7 +2,7 @@
 
 Formal analytical performance model used to predict execution bounds, localize bottlenecks via measured-vs-modeled residuals, and evaluate quality–cost trade-offs across the Vulkan hybrid raytracer.
 
-Prerequisites: [Performance Engineering Guidelines](performance.md) (measure-first workflow, 10-point hardware cost checklist, profiling tools) and [Architecture & System Design Guidelines](architecture.md) (render graph, multi-queue execution, budgeting modes). For concrete data structures and optimizations selected from model findings, see [Performance Techniques & Data Structures](performance-techniques.md).
+Prerequisites: [Performance Engineering Guidelines](performance.md) (measure-first workflow, 10-point hardware cost checklist, profiling tools) and [Architecture & System Design Guidelines](architecture.md) (and [Architecture Evolution Backlog](architecture-backlog.md) for deferred render-graph, multi-queue, and budgeting designs). For concrete data structures and optimizations selected from model findings, see [Performance Techniques & Data Structures](performance-techniques.md).
 
 ---
 
@@ -46,9 +46,9 @@ $$T_{\text{frame}} = \max\!\Big(T_{\text{CPU,total}},\; T_{\text{GPU,crit}},\; T
 ### 2.2 Input-to-photon latency model (queueing depth)
 Throughput ($1/T_{\text{frame}}$) and interactive latency are distinct. End-to-end input-to-photon latency is:
 $$L_{\text{i2p}} = T_{\text{input\_poll}} + T_{\text{sim}} + T_{\text{CPU\_submit}} + Q_{\text{queue}} + T_{\text{GPU,crit}} + T_{\text{scanout\_wait}}$$
-- **Frames-in-flight queue delay:** Without display pacing, $N$ frames in flight create $Q_{\text{queue}} \approx (N - 1) \cdot T_{\text{frame}}$ of buffered latency (Little's Law: $L = \lambda W$, [architecture.md 4.2](architecture.md#42-frames-in-flight-and-presentation-pacing)).
+- **Frames-in-flight queue delay:** Without display pacing, $N$ frames in flight create $Q_{\text{queue}} \approx (N - 1) \cdot T_{\text{frame}}$ of buffered latency (Little's Law: $L = \lambda W$, [architecture-backlog.md 3](architecture-backlog.md#3-presentation-pacing--queue-depth-tuning)).
 - **Pacing reduction:** Using `VK_KHR_present_wait` / `VK_EXT_present_timing` shifts CPU wake-up just-in-time before the GPU finishes the prior frame, collapsing $Q_{\text{queue}} \to 0$ when $T_{\text{CPU}} + T_{\text{GPU,crit}} < T_{\text{refresh}}$.
-- **Decoupled UI latency:** Because UI composites independently over the latest completed scene image ([architecture.md 4.1](architecture.md#41-decoupled-input-simulation-scene-rendering-ui-and-presentation)), UI latency follows $L_{\text{i2p,UI}}$ with $T_{\text{GPU,UI}} \ll T_{\text{GPU,scene}}$.
+- **Decoupled UI latency:** When UI composites independently over the latest completed scene image ([architecture-backlog.md 2](architecture-backlog.md#2-decoupled-ui--scene--input-loops--pausable-renderer)), UI latency follows $L_{\text{i2p,UI}}$ with $T_{\text{GPU,UI}} \ll T_{\text{GPU,scene}}$.
 
 ### 2.3 Peak memory and transient aliasing model
 Peak device (or host) memory is the sum of persistent allocations, maximum simultaneously live transient render-graph resources, and allocator fragmentation:
@@ -150,7 +150,7 @@ Because Monte Carlo variance decays as $\sigma^2 \propto C_{\text{var}} / \text{
 $$\eta_{\text{MC}} = \frac{1}{T_{\text{frame}} \cdot \sigma^2}$$
 An algorithm that doubles $T_{\text{frame}}$ is a net win if and only if it reduces variance by $> 2\times$ (raising $\eta_{\text{MC}}$).
 
-For **hybrid, denoised, and neural pipelines** (where bias and temporal artifacts matter), decompose error into perceptual spatial error $E_{\text{FLIP}}$ (mean/P99 HDR-FLIP) and temporal stability error $E_{\text{temp}}$, and formulate tuning as constrained Pareto optimization matching the active budget mode ([architecture.md 1.5](architecture.md#15-budgets-responsiveness-and-graceful-degradation)):
+For **hybrid, denoised, and neural pipelines** (where bias and temporal artifacts matter), decompose error into perceptual spatial error $E_{\text{FLIP}}$ (mean/P99 HDR-FLIP) and temporal stability error $E_{\text{temp}}$, and formulate tuning as constrained Pareto optimization matching the active budget mode ([architecture-backlog.md 7](architecture-backlog.md#7-hybrid-pipeline-contracts--perfquality-budgeting)):
 - **Perf-priority:** $\displaystyle \min_{\theta}\; \big(E_{\text{FLIP}}(\theta),\; E_{\text{temp}}(\theta)\big)$ subject to $T_{\text{P99}}(\theta) \le T_{\text{budget}}$ and $M_{\text{peak}}(\theta) \le M_{\text{budget}}$.
 - **Quality-priority:** $\displaystyle \min_{\theta}\; \big(T_{\text{total}}(\theta),\; E_{\text{frame}}(\theta)\big)$ subject to $E_{\text{FLIP}}(\theta) \le E_{\text{target}}$ and $E_{\text{temp}}(\theta) \le E_{\text{temp,target}}$.
 
