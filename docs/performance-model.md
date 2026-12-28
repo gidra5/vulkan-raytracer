@@ -2,7 +2,7 @@
 
 Formal analytical performance model used to predict execution bounds, localize bottlenecks via measured-vs-modeled residuals, and evaluate quality–cost trade-offs across the Vulkan hybrid raytracer.
 
-Prerequisites: [Performance Engineering Guidelines](performance.md) (measure-first workflow, 10-point hardware cost checklist, profiling tools) and [Architecture & System Design Guidelines](architecture.md) (and [Architecture Evolution Backlog](architecture-backlog.md) for deferred render-graph, multi-queue, and budgeting designs). For concrete data structures and optimizations selected from model findings, see [Performance Techniques & Data Structures](performance-techniques.md).
+Prerequisites: [Performance Engineering Guidelines](performance.md) (measure-first workflow, 10-point hardware cost checklist, profiling tools), [Architecture & System Design Guidelines](architecture.md), and [Rendering Architecture Decisions](rendering-architecture.md) (plus [Architecture Evolution Backlog](architecture-backlog.md) for deferred render-graph, multi-queue, and budgeting designs). For concrete structures and optimization patterns selected from model findings, see [Data Structures Catalog](data-structures.md) and [Performance Techniques](performance-techniques.md).
 
 ---
 
@@ -11,7 +11,7 @@ Prerequisites: [Performance Engineering Guidelines](performance.md) (measure-fir
 The model operates as a **four-level hierarchy**:
 1. **System & Frame Level (Sec. 2):** Critical-path DAG frame time, input-to-photon latency, peak aliased VRAM, and energy per frame.
 2. **Pass & Kernel Level (Sec. 3):** Hierarchical Roofline / ECM bandwidth bounds, multi-pipe compute floors, Little's Law latency hiding (Volkov occupancy–ILP), fixed overheads, and utilization losses.
-3. **Domain Sub-Models (Sec. 4):** Ray-tracing traversal/divergence, SDF stepping, multi-queue/CPU scaling with interference, neural Vulkan–CUDA offload breakeven, Monte Carlo / perceptual quality-cost efficiency, and tail-latency decomposition.
+3. **Domain Sub-Models (Sec. 4):** Ray-tracing traversal/divergence, SDF & voxel traversal/voxelization, multi-queue/CPU scaling with interference, neural Vulkan–CUDA offload breakeven, Monte Carlo / perceptual quality-cost efficiency, and tail-latency decomposition.
 4. **Calibration & Residual Diagnosis (Sec. 5):** Closing the loop between predicted floors and measured counters to isolate root causes.
 
 ### 1.1 Machine parameter table (calibrate once per target hardware)
@@ -70,11 +70,11 @@ $$T_v = \frac{\max\!\Big(T_{\text{comp}}(v),\; T_{\text{mem}}(v),\; T_{\text{lat
 
 The largest term inside $\max(\dots)$ identifies the **binding regime**; optimizing any smaller term yields zero speedup until the binding term drops below it.
 
-### 3.1 Compute & specialized-unit floor ($T_{\text{comp}}$)
+### 3.1 Compute & specialized-unit floor
 $$T_{\text{comp}}(v) = \max\!\left(\frac{W_{\text{ALU}}}{R_{\text{ALU}}},\; \frac{W_{\text{RT}}}{R_{\text{RT}}},\; \frac{W_{\text{TC}}}{R_{\text{TC}}},\; \frac{W_{\text{Tex/SFU}}}{R_{\text{Tex/SFU}}}\right)$$
 where $W_u$ is mandatory useful work on unit $u$ (FLOPs, ray-box/ray-tri queries, Tensor MMA ops, texture taps).
 
-### 3.2 Hierarchical memory-bandwidth floor ($T_{\text{mem}}$ — Cache-Aware Roofline & ECM)
+### 3.2 Hierarchical memory-bandwidth floor (Cache-Aware Roofline, ECM & AMAT)
 Compute traffic at every memory tier $k \in \{\text{L1/LDS},\; \text{L2/LLC},\; \text{DRAM/VRAM},\; \text{PCIe}\}$:
 $$T_{\text{mem}}(v) = \max_{k} \frac{B_k(v)}{\text{BW}_k}, \qquad B_k(v) = B_{\text{useful}}(v) \cdot \alpha_{\text{coalesce}} \cdot \alpha_{\text{miss},k} \cdot \alpha_{\text{spill}}$$
 - **Operational Intensity at tier $k$:** $I_k = W / B_k$ vs. hardware **Ridge Point** $I_k^* = R_{\max} / \text{BW}_k$.
@@ -86,8 +86,13 @@ $$T_{\text{mem}}(v) = \max_{k} \frac{B_k(v)}{\text{BW}_k}, \qquad B_k(v) = B_{\t
   - $\alpha_{\text{spill}}$: GPU register spills to VRAM-backed local memory (target $= 1.0$, zero spills).
 - **CPU ECM (Execution-Cache-Memory) refinement:** For CPU streaming loops, account for non-overlapping in-core execution ($T_{\text{nOL}}$) plus sequential cache-line transfers when hardware does not hide them completely:
   $$T_{\text{CPU,ECM}} = \max\!\Big(T_{\text{OL}},\; T_{\text{nOL}} + T_{\text{L1}\leftrightarrow\text{L2}} + T_{\text{L2}\leftrightarrow\text{L3}} + T_{\text{L3}\leftrightarrow\text{DRAM}}\Big)$$
+- **Cache AMAT & software-cache breakeven:** For any hardware cache tier or software/rendering cache (VSM pages, bricks, shaders, cached rays) with hit rate $h$ and miss rate $m = 1 - h$:
+  $$\text{AMAT}_k = t_{\text{hit},k} + m_k \cdot t_{\text{miss},k}$$
+  Even a small miss rate ($m = 0.05$) into a $50\times$-slower tier triples effective latency. A software cache beats direct recomputation only when its hit rate clears the **invalidation-adjusted breakeven**:
+  $$h \cdot t_{\text{hit}} + (1 - h)(t_{\text{hit}} + t_{\text{compute}} + t_{\text{fill}}) + t_{\text{invalidate}} < t_{\text{recompute}} \implies h > h^* = \frac{t_{\text{hit}} + t_{\text{fill}} + t_{\text{invalidate}}}{t_{\text{compute}} + t_{\text{fill}}}$$
+  Expect a sharp **working-set cliff** whenever active working set $W$ crosses cache capacity $C$ (see [performance-techniques.md 11](performance-techniques.md#11-cache-theory-hitsmisses-coherency-mutations--eviction) for miss taxonomy, dirty/invalidation modes, and scan-resistant policies).
 
-### 3.3 Latency-hiding & occupancy floor ($T_{\text{lat}}$ — Little's Law, Hong–Kim & Volkov)
+### 3.3 Latency-hiding & occupancy floor (Little's Law, Hong–Kim & Volkov)
 By **Little's Law** ($L = \lambda W$), sustaining bandwidth $\text{BW}_k$ across latency $t_{\text{lat},k}$ with request size $b_{\text{req}}$ requires at least:
 $$L_{\text{req},k} = \frac{\text{BW}_k \cdot t_{\text{lat},k}}{b_{\text{req}}}$$
 concurrent in-flight memory transactions (similarly, hiding ALU pipeline latency $t_{\text{pipe}}$ requires $\text{IssueRate} \times t_{\text{pipe}}$ independent instructions).
@@ -100,11 +105,11 @@ concurrent in-flight memory transactions (similarly, hiding ALU pipeline latency
   $$T_{\text{lat}}(v) \approx T_{\text{mem},k}(v) \cdot \frac{L_{\text{req},k}}{L_{\text{actual}}}$$
 - **Volkov's Occupancy Principle:** Raising $W_{\text{active}}$ past the knee where $L_{\text{actual}} \ge L_{\text{req}}$ brings no latency-hiding gain and frequently *degrades* $T_v$ by shrinking registers per thread (raising $\alpha_{\text{spill}}$) or shrinking L1 cache per warp (raising $\alpha_{\text{miss}}$). High ILP at moderate occupancy (~40–66%) often beats 100% occupancy.
 
-### 3.4 Fixed overhead floor ($T_{\text{fixed}}$)
+### 3.4 Fixed overhead floor
 $$T_{\text{fixed}}(v) = t_{\text{launch}} + N_{\text{draws}} t_{\text{draw}} + N_{\text{desc}} t_{\text{desc}} + N_{\text{bar}} t_{\text{barrier}} + t_{\text{sync}}$$
 Captures non-scalable driver, launch, descriptor-update, barrier, and cross-queue/thread wake-up costs. Dominates tiny dispatches, unbatched draws, and overly fine-grained CPU tasks.
 
-### 3.5 Execution efficiency factor ($\eta_{\text{eff}} \in (0, 1]$)
+### 3.5 Execution efficiency factor
 $$\eta_{\text{eff}}(v) = \eta_{\text{lane}} \cdot \eta_{\text{tail}} \cdot \eta_{\text{spec}} \cdot \eta_{\text{contention}}$$
 - $\eta_{\text{lane}}$: mean active SIMD/SIMT lane ratio (falls sharply under ray/branch divergence).
 - $\eta_{\text{tail}}$: wave-quantization efficiency $N_{\text{wg}} / (\lceil N_{\text{wg}} / N_{\text{wg,wave}} \rceil \cdot N_{\text{wg,wave}})$ when workgroup count is small or unbalanced.
@@ -126,10 +131,14 @@ $$T_{\text{RT}} \approx \frac{N_{\text{rays}}}{N_{\text{SM}} \cdot w_{\text{warp
 - **Shadow ray flags** (`TERMINATE_ON_FIRST_HIT`) shrink $\bar{n}_{\text{box}}$ and $D_{\text{trav}}$.
 - **SER (`HitObject` reorder) / Wavefront compaction & ray sorting** drive $D_{\text{shade}} \to 1$ and $\eta_{\text{lane}} \to 1$, paying an explicit reorder/compaction cost $T_{\text{reorder}}$ that wins whenever $(D_{\text{shade}} - 1) \cdot T_{\text{shade,ideal}} > T_{\text{reorder}}$.
 
-### 4.2 SDF raymarching cost model
-$$T_{\text{SDF}} \approx \frac{N_{\text{rays}}}{N_{\text{SM}} \cdot w_{\text{warp}}} \cdot D_{\text{march}} \cdot \Big(c_{\text{skip}} + \bar{k}_{\text{steps}} \cdot c_{\text{eval}}\Big)$$
-- **Empty-space skipping** (primitive BVH, sparse brickmap DDA, clipmap, NanoVDB) trades tiny $c_{\text{skip}}$ for massive cuts in $\bar{k}_{\text{steps}}$.
-- **Enhanced / over-relaxed sphere tracing** ($\omega \in (1, 2)$), **local Lipschitz segment tracing**, and **cone termination** ($\epsilon(t) \propto t$) reduce both $\bar{k}_{\text{steps}}$ and grazing-angle warp divergence $D_{\text{march}}$.
+### 4.2 SDF & voxel traversal cost model
+- **SDF sphere/segment tracing:**
+  $$T_{\text{SDF}} \approx \frac{N_{\text{rays}}}{N_{\text{SM}} \cdot w_{\text{warp}}} \cdot D_{\text{march}} \cdot \Big(c_{\text{skip}} + \bar{k}_{\text{steps}} \cdot c_{\text{eval}}\Big)$$
+  Empty-space skipping (primitive BVH, sparse brickmap DDA, clipmap, NanoVDB) trades tiny $c_{\text{skip}}$ for large cuts in $\bar{k}_{\text{steps}}$; over-relaxation ($\omega \in (1, 2)$), local Lipschitz segment tracing, and cone termination ($\epsilon(t) \propto t$) reduce both $\bar{k}_{\text{steps}}$ and grazing-angle warp divergence $D_{\text{march}}$.
+- **Voxel hierarchical DDA & cone tracing:**
+  $$T_{\text{voxel}} \approx \frac{N_{\text{rays}}}{N_{\text{SM}} \cdot w_{\text{warp}}} \cdot D_{\text{dda}} \cdot \Big(\bar{k}_{\text{coarse}} c_{\text{ind}} + \bar{k}_{\text{leaf}} c_{\text{bit}} + c_{\text{attrib}}\Big)$$
+  Decoupling 1-bit occupancy bricks/64-tree masks ($c_{\text{bit}}$, L1/L2 resident) from shaded material/radiance attributes ($c_{\text{attrib}}$, fetched once on hit) keeps traversal bandwidth low; distance skip-fields cut $\bar{k}_{\text{coarse}}$, while **Voxel Cone Tracing (VCT)** bounds steps to $\bar{k}_{\text{cone}} = O(\log(\text{dist}/d_0))$ by climbing mip/clipmap cascades as the cone widens.
+- **Dynamic voxelization & clipmap maintenance:** Account separately for update cost $T_{\text{vox\_update}} = T_{\text{voxelize}}(\text{dirty tris}) + T_{\text{mip/inject}}(\text{active bricks})$; toroidal clipmap scrolling and dirty-brick bitsets keep static world regions out of per-frame rebuild budgets.
 
 ### 4.3 Parallel scaling and multi-queue overlap model
 - **CPU scaling (Amdahl + sync tax):** For fixed work with parallel fraction $f$ across $p$ cores:

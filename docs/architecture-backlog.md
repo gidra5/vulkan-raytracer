@@ -2,7 +2,7 @@
 
 Deferred architectural mechanisms anticipated from `doc.md`. **Do not implement any item below proactively** ([architecture.md 1.1](architecture.md#11-anticipate-evolution-never-materialize-prematurely-open-closed)). Materialize an item only when its documented **trigger** fires, and re-verify the proposed design against actual measured constraints at that time.
 
-Prerequisites: [Architecture & System Design Guidelines](architecture.md), [Performance Engineering Guidelines](performance.md), and [Performance Analysis Model](performance-model.md).
+Prerequisites: [Architecture & System Design Guidelines](architecture.md), [Rendering Architecture Decisions](rendering-architecture.md), [Performance Engineering Guidelines](performance.md), and [Performance Analysis Model](performance-model.md).
 
 ---
 
@@ -46,7 +46,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 | **Shaders (`shaders`)** | External `slangc`/`glslc`, include graph, content cache, `spirv-val`, SPIR-V reflection | `notify`, reflection crate | `winit`, `egui`, `renderer` |
 | **Assets (`assets`)** | glTF/GLB loading, texture/EXR decoding, `meshopt`, LOD generation | `gltf`, `image`, `exr`, meshopt | `ash`, `winit`, `egui` |
 | **Scene / Physics / Camera** | Scene graph, transforms, materials, lights, physical camera/lens/shutter, rigid bodies | `glam`, `rayon` (if needed) | `ash`, `winit`, `egui` |
-| **Renderer (`renderer`)** | Hybrid passes (raster, HWRT, SSRT, SDF, neural), sampling, denoising, reconstruction | Core + GPU + Neural interfaces | `winit`, `egui` |
+| **Renderer (`renderer`)** | Hybrid passes (raster, HWRT, SSRT, SDF, voxel, neural), sampling, denoising, reconstruction | Core + GPU + Neural interfaces | `winit`, `egui` |
 | **Neural (`neural`, opt.)** | TensorRT / CUDA inference, external memory/semaphore interop | CUDA / TensorRT bindings | `winit`, `egui`, `gltf` |
 | **GUI / Window (`gui`, `app`)** | Window loop, input capture, floating settings tabs, progress bars | `winit`, `egui`, `egui-ash-renderer` | Internal shader/physics math |
 | **Profiling** | Tracy integration, Vulkan timestamps, NVML telemetry, JSON/CSV/HTML export | `tracing`, Tracy/NVML bindings | Renderer pass internals |
@@ -79,7 +79,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 
 ## 4. Multi-Queue GPU Execution & Timeline Semaphores
 
-**Trigger:** Nsight Systems confirms independent compute work (BLAS/TLAS builds, denoising, SDF/light-tree updates) exceeds ~1–1.5 ms and can overlap cleanly with graphics/transfer without saturating shared DRAM ([performance-model.md 4.3](performance-model.md#43-parallel-scaling-and-multi-queue-overlap-model)), or asset streaming stalls rendering.
+**Trigger:** Nsight Systems confirms independent compute work (BLAS/TLAS builds, denoising, SDF/voxel clipmap & light-tree updates) exceeds ~1–1.5 ms and can overlap cleanly with graphics/transfer without saturating shared DRAM ([performance-model.md 4.3](performance-model.md#43-parallel-scaling-and-multi-queue-overlap-model)), or asset streaming stalls rendering.
 
 **Target design:**
 - Standardize internal cross-pass/cross-queue synchronization on **`VK_KHR_timeline_semaphore`** + `VK_KHR_synchronization2`, keeping binary semaphores strictly at the WSI swapchain acquire/present boundary.
@@ -93,7 +93,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 **Trigger:** CPU-side asset decoding, `meshopt`, shader compiles, BVH builds, or physics cause frame drops or thread oversubscription.
 
 **Target design:**
-- Divide threads by role with bounded counts: Main/UI thread (never blocks on I/O, compiles, or GPU waits), render submission thread (if decoupled), `rayon` compute pool (bounded to physical cores minus reserved threads), and a low-priority background I/O & shader-compile worker pool communicating via bounded lock-free queues ([performance-techniques.md 11](performance-techniques.md#11-queues-channels--schedulers)).
+- Divide threads by role with bounded counts: Main/UI thread (never blocks on I/O, compiles, or GPU waits), render submission thread (if decoupled), `rayon` compute pool (bounded to physical cores minus reserved threads), and a low-priority background I/O & shader-compile worker pool communicating via bounded lock-free queues ([data-structures.md 4.2](data-structures.md#42-queues-deques--schedulers)).
 
 ---
 
@@ -105,16 +105,16 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 1. **Declarative passes:** Each pass declares resource reads/writes (usage, stage, format/extent, transient vs. imported persistent).
 2. **Dead-pass culling:** Prune passes unreachable from active frame outputs (swapchain, headless export, selected debug view).
 3. **Topological scheduling & queue splitting:** Order dependencies and synthesize batched `VkImageMemoryBarrier2` / `VkBufferMemoryBarrier2` transitions automatically.
-4. **Transient heap aliasing:** Compute `[birth_pass, death_pass]` lifetimes and alias non-overlapping transient resources onto persistent pooled device-memory heaps via interval coloring, emitting aliasing barriers and `LOAD_OP_CLEAR`/`LOAD_OP_DONT_CARE` discards ([performance-techniques.md 7](performance-techniques.md#7-arenas--custom-allocators-cpu--gpu)).
+4. **Transient heap aliasing:** Compute `[birth_pass, death_pass]` lifetimes and alias non-overlapping transient resources onto persistent pooled device-memory heaps via interval coloring, emitting aliasing barriers and `LOAD_OP_CLEAR`/`LOAD_OP_DONT_CARE` discards ([data-structures.md 3](data-structures.md#3-arenas-slot-maps--allocators)).
 
 ---
 
 ## 7. Hybrid Pipeline Contracts & Perf/Quality Budgeting
 
-**Trigger:** Multiple rendering techniques (raster G-buffer, HWRT, SSRT, SDF raymarch, neural reconstruction) need to compose or A/B benchmark on identical scenes, or adaptive budgeting modes are added.
+**Trigger:** Multiple rendering techniques (raster G-buffer, HWRT, SSRT, SDF raymarch, voxel ray/cone tracing, neural reconstruction) need to compose or A/B benchmark on identical scenes, or adaptive budgeting modes are added.
 
 **Target design:**
-- Standardize intermediate pass contracts (visibility/G-buffer, motion vectors, ray reservoirs, direct/indirect radiance, denoised HDR, LDR output) over one canonical scene (PBR materials, meshes/LODs, hierarchical transforms, emissive/punctual/HDR-env lights, physical camera with projection/aperture/lens/shutter/bloom/exposure/tonemap).
+- Standardize intermediate pass contracts (visibility/G-buffer, motion vectors, ray reservoirs, direct/indirect radiance, denoised HDR, LDR output) over one canonical scene (PBR materials, meshes/LODs, hierarchical transforms, emissive/punctual/HDR-env lights, physical camera with projection/aperture/lens/shutter/bloom/exposure/tonemap), allowing voxel representations (64-trees/brickmaps/SVDAGs/radiance clipmaps) to serve either as primary geometry or as far-field/multi-bounce GI & shadow fallbacks alongside raster/HWRT/SSRT/SDF.
 - Support explicit **Perf-priority** (meet frame-time & VRAM ceilings; never stall presentation) and **Quality-priority** (accumulate until variance/HDR-FLIP & resolution targets are met) budgeting contracts ([performance-model.md 4.5](performance-model.md#45-stochastic-rendering-qualitycost-efficiency-model)).
 
 ---
@@ -125,7 +125,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 
 **Target design:**
 - Move geometry, instance, material, and BVH storage buffers to `VK_KHR_buffer_device_address` (BDA) and textures/samplers to `VK_EXT_descriptor_buffer` (or `VK_EXT_descriptor_indexing` bindless arrays) with compact push-constant root indices.
-- Sub-allocate device memory from persistent pooled slabs via TLSF / `OffsetAllocator` plus per-frame linear staging rings ([performance-techniques.md 7](performance-techniques.md#7-arenas--custom-allocators-cpu--gpu), [8](performance-techniques.md#8-cyclic--ring-buffers)).
+- Sub-allocate device memory from persistent pooled slabs via TLSF / `OffsetAllocator` plus per-frame linear staging rings ([data-structures.md 2](data-structures.md#2-cyclic--ring-buffers), [3](data-structures.md#3-arenas-slot-maps--allocators)).
 
 ---
 
