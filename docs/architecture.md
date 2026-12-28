@@ -15,13 +15,13 @@ Keep the codebase **open to planned evolution without building speculative machi
 - **The materialization rule:** Record anticipated future mechanisms with concrete adoption triggers in a project-specific backlog. Do not implement a deferred mechanism until real workload friction, profiling data, or the active phase triggers it—and never add speculative extension points "just in case" when a narrow boundary already keeps the future change localized.
 
 ### 1.2 Data-oriented boundaries
-Model subsystems around **explicit input data → transformation or stage → output data**, not deep object hierarchies or pointer-linked graphs (`Box`/`Arc<Mutex<...>>` webs). Keep hot domain state in flat, contiguous, handle-indexed collections so caches, serialization, batching, and cross-boundary transfers stay direct.
+Model subsystems around **explicit input data → transformation or stage → output data**, not deep object hierarchies or pointer-linked graphs (`Box`/`Arc<Mutex<...>>` webs). Define boundaries by the data flowing across them rather than by behavioral class hierarchies.
 
 ### 1.3 System-scale Functional Core, Imperative Shell
 Extend [code-style.md 4.1](code-style.md#41-functional-core-imperative-shell) to subsystem boundaries: keep pure domain logic—math, planning, scheduling, rules, and state transitions—free of UI, OS, network, filesystem, and hardware-API side effects so core logic stays fast to reason about and unit-test headlessly. Keep external I/O, UI, and platform execution in thin outer shells driven by explicit inputs.
 
 ### 1.4 Explicit ownership and acyclic inward flow
-- **Single clear owner:** Every resource, allocation, and external handle has one authoritative owner and a deterministic cleanup path—no hidden global state or implicit cross-thread sharing.
+- **Explicit ownership (deferred until clear):** Every resource, allocation, and external handle needs a deterministic cleanup path rather than hidden global singletons or ambient mutable state. Treat fine-grained ownership placement as expensive to guess wrong early: while the true owning subsystem is still uncertain during initial implementation, keep shared state explicitly in a root application state struct (e.g., `AppState`) passed where needed, then narrow ownership to its actual owner once working during the thorough structure/style review pass ([code-style.md 1.5](code-style.md#15-maintenance-trade-offs-and-review-discipline)).
 - **Acyclic inward dependencies:** Dependencies flow strictly inward from outer orchestration/UI layers toward pure domain foundations ([code-style.md 1.1](code-style.md#11-dependency-order-docs-modules-and-code), [3.2](code-style.md#32-cohesion-coupling-and-dependency-flow)).
 
 ### 1.5 Lightweight design checks (proportional to irreversibility)

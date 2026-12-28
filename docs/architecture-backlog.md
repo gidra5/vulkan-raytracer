@@ -2,7 +2,7 @@
 
 Deferred architectural mechanisms anticipated from `doc.md`. **Do not implement any item below proactively** ([architecture.md 1.1](architecture.md#11-anticipate-evolution-never-materialize-prematurely-open-closed)). Materialize an item only when its documented **trigger** fires, and re-verify the proposed design against actual measured constraints at that time.
 
-Prerequisites: [Architecture & System Design Guidelines](architecture.md), [Rendering Architecture Decisions](rendering-architecture.md), [Performance Engineering Guidelines](performance.md), and [Performance Analysis Model](performance-model.md).
+Prerequisites: [Architecture & System Design Guidelines](architecture.md), [Rendering Architecture Decisions](rendering-architecture.md), [Performance Engineering Guidelines](performance.md), [Rendering & GPU Performance Guidelines](rendering-performance.md), and [Performance Analysis Model](performance-model.md).
 
 ---
 
@@ -68,7 +68,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 
 ## 3. Presentation Pacing & Queue-Depth Tuning
 
-**Trigger:** `PresentMon` or Tracy reveals frame-pacing jitter, input lag from deep swapchain queues, or CPU submission spikes starving the GPU ([performance-model.md 2.2](performance-model.md#22-input-to-photon-latency-model-queueing-depth)).
+**Trigger:** `PresentMon` or Tracy reveals frame-pacing jitter, input lag from deep swapchain queues, or CPU submission spikes starving the GPU ([performance-model.md 3.2](performance-model.md#32-input-to-photon-latency--transient-aliasing-footprint)).
 
 **Target design:**
 - Keep `MAX_FRAMES_IN_FLIGHT = 2` by default for latency; raise to `3` only when profiling proves CPU spikes starve the GPU.
@@ -79,7 +79,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 
 ## 4. Multi-Queue GPU Execution & Timeline Semaphores
 
-**Trigger:** Nsight Systems confirms independent compute work (BLAS/TLAS builds, denoising, SDF/voxel clipmap & light-tree updates) exceeds ~1–1.5 ms and can overlap cleanly with graphics/transfer without saturating shared DRAM ([performance-model.md 4.3](performance-model.md#43-parallel-scaling-and-multi-queue-overlap-model)), or asset streaming stalls rendering.
+**Trigger:** Nsight Systems confirms independent compute work (BLAS/TLAS builds, denoising, SDF/voxel clipmap & light-tree updates) exceeds ~1–1.5 ms and can overlap cleanly with graphics/transfer without saturating shared DRAM ([performance-model.md 5.3](performance-model.md#53-parallel-scaling-and-multi-queue-overlap-model)), or asset streaming stalls rendering.
 
 **Target design:**
 - Standardize internal cross-pass/cross-queue synchronization on **`VK_KHR_timeline_semaphore`** + `VK_KHR_synchronization2`, keeping binary semaphores strictly at the WSI swapchain acquire/present boundary.
@@ -115,7 +115,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 
 **Target design:**
 - Standardize intermediate pass contracts (visibility/G-buffer, motion vectors, ray reservoirs, direct/indirect radiance, denoised HDR, LDR output) over one canonical scene (PBR materials, meshes/LODs, hierarchical transforms, emissive/punctual/HDR-env lights, physical camera with projection/aperture/lens/shutter/bloom/exposure/tonemap), allowing voxel representations (64-trees/brickmaps/SVDAGs/radiance clipmaps) to serve either as primary geometry or as far-field/multi-bounce GI & shadow fallbacks alongside raster/HWRT/SSRT/SDF.
-- Support explicit **Perf-priority** (meet frame-time & VRAM ceilings; never stall presentation) and **Quality-priority** (accumulate until variance/HDR-FLIP & resolution targets are met) budgeting contracts ([performance-model.md 4.5](performance-model.md#45-stochastic-rendering-qualitycost-efficiency-model)).
+- Support explicit **Perf-priority** (meet frame-time & VRAM ceilings; never stall presentation) and **Quality-priority** (accumulate until variance/HDR-FLIP & resolution targets are met) budgeting contracts ([performance-model.md 5.5](performance-model.md#55-stochastic-rendering-qualitycost-efficiency-model)).
 
 ---
 
@@ -141,7 +141,7 @@ Core Crate       (glam, bytemuck Pod layouts, handles, config types, errors — 
 
 ## 10. Neural Rendering & Vulkan–CUDA Interop
 
-**Trigger:** Phase 10 neural shading, radiance caching, denoising, or upscaling experiments ([performance-model.md 4.4](performance-model.md#44-neural-rendering-and-vulkancuda-offload-breakeven-model)).
+**Trigger:** Phase 10 neural shading, radiance caching, denoising, or upscaling experiments ([performance-model.md 5.4](performance-model.md#54-neural-rendering-and-vulkancuda-offload-breakeven-model)).
 
 **Target design (choose execution tier by network scale):**
 
