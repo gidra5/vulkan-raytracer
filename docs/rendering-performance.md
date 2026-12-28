@@ -2,7 +2,7 @@
 
 Vulkan, GPU, ray-tracing, SDF/voxel, and neural-rendering performance rules specializing the project-agnostic methodology in [Performance Engineering Guidelines](performance.md).
 
-Prerequisites: [Performance Engineering Guidelines](performance.md), [Rendering Architecture Decisions](rendering-architecture.md), [Implementation & Build Conventions](implementation.md), and [Performance Analysis Model](performance-model.md). For concrete structures and GPU/rendering patterns, see [Data Structures Catalog](data-structures.md) and [Performance Techniques](performance-techniques.md).
+Prerequisites: [Performance Engineering Guidelines](performance.md), [Rendering Architecture Decisions](rendering-architecture.md), [Implementation & Build Conventions](implementation.md), [Performance Analysis Model](performance-model.md), and [Rendering & GPU Performance Model](rendering-performance-model.md). For concrete structures and GPU/rendering patterns, see [Data Structures Catalog](data-structures.md) and [Performance Techniques](performance-techniques.md).
 
 ---
 

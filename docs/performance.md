@@ -52,11 +52,11 @@ Account explicitly for these ten hardware costs when designing or reviewing any 
 
 ## 2. Progressive Analytical Modeling Discipline
 
-Use the **conservative escalation hierarchy** in [Performance Analysis Model](performance-model.md) rather than building complex models upfront:
-- **Start coarse, stop early:** Begin with **Tier 1** (1–2 min memory footprint + minimum bytes/work floor). If Tier 1 already exposes an impossible budget or an obvious weakness, stop modeling and fix the design immediately.
-- **Escalate only when saturated:** Move to **Tier 2** (coarse DAG + single-tier Roofline), then **Tier 3** (multi-tier cache/ECM/AMAT + Little's Law latency hiding), and finally **Tier 4** (domain sub-models) *only* when simpler tiers pass or leave an unexplained residual gap $\Delta T$.
-- **Calibrate locally once per machine:** Measure sustained hardware ceilings empirically and store them in a local machine profile outside the git worktree ([performance-model.md 1.2](performance-model.md#12-local-hardware-profile-convention-stored-outside-git)) rather than guessing from datasheet peaks.
-- **Speed-of-Light stopping rule:** After benchmarking, compute $\rho = T_{\text{ideal\_floor}} / T_{\text{measured}}$ ([performance-model.md 6.1](performance-model.md#61-model-vs-measurement-residual-diagnosis)):
+Use the **model routing rule** and **conservative 3-tier hardware ladder** in [Performance Analysis Model](performance-model.md) rather than running deep models upfront:
+- **Pick only the model you need:** Use an independent sub-model alone for relative/offload/caching/tail comparisons, the hardware ladder alone for known $(W, B)$ feasibility/kernel diagnosis, or compose both only when a complex stage needs workload estimation *and* hardware bounding ([performance-model.md 1.1](performance-model.md#11-decision-rule-which-model-to-use)).
+- **Start coarse, stop early:** Begin at **Tier 1** (1–2 min memory cliff + minimum bytes/work floor). Escalate to **Tier 2** (system DAG + single-tier Roofline) and **Tier 3** (multi-tier Cache-Aware Roofline/ECM + Little's Law latency hiding) *only* when simpler tiers pass or leave an unexplained residual $\Delta T$.
+- **Calibrate locally once per machine:** Measure sustained hardware ceilings empirically and store them in a local machine profile outside the git worktree ([performance-model.md 1.3](performance-model.md#13-local-hardware-profile-convention-stored-outside-git)) rather than guessing from datasheet peaks.
+- **Speed-of-Light stopping rule:** After benchmarking, compute $\rho = T_{\text{ideal\_floor}} / T_{\text{measured}}$ ([performance-model.md 6](performance-model.md#6-model-vs-measurement-residual-diagnosis)):
   - **$\rho \ge 0.70$:** Near the hardware floor—stop micro-tuning and pursue algorithmic work or data reduction.
   - **$\rho < 0.70$:** Attribute the residual $\Delta T$ to a specific broken assumption (traffic amplification, spills, stalls, or divergence) during profiling (4).
 
@@ -151,7 +151,7 @@ Apply the two-tier style boundary from [code-style.md 4.2](code-style.md#42-two-
 
 ### 6.1 Pareto and tail-latency analysis
 - Plot **quality/accuracy against cost** (time, memory, complexity) as Pareto frontiers rather than comparing single numbers in isolation.
-- Analyze **P99 and P99.9 tails** separately from medians: decompose tail latency into smooth workload variation versus discrete hitches (lazy compilation, heap growth, lock stalls, page faults) because each demands a different fix ([performance-model.md 5.6](performance-model.md#56-tail-latency-and-variance-decomposition-model)).
+- Analyze **P99 and P99.9 tails** separately from medians: decompose tail latency into smooth workload variation versus discrete hitches (lazy compilation, heap growth, lock stalls, page faults) because each demands a different fix ([performance-model.md 5.4](performance-model.md#54-tail-latency--variance-decomposition)).
 
 ### 6.2 Tiered verification and regression cadence
 
