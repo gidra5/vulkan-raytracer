@@ -17,7 +17,8 @@ Do not run every model on every problem—pick strictly based on the question:
 | --- | --- | --- |
 | **Algorithm / offload / caching / tail comparison** using measured or relative costs (e.g., *"Does caching, parallelizing, or offloading pay off?"*, *"Why is P99 spiking?"*) | **Independent Sub-Model only** (Sec. 5 or domain sub-model) | Hardware Tiers 1–3 |
 | **Feasibility or bottleneck of a known workload** $(W, B)$ (e.g., *"Can we process 4M items in 0.5 ms?"*, *"Why is this loop at 35% hardware limit?"*) | **Hardware Ladder only** (start Tier 1 → escalate to Tier 2/3 only if needed) | Domain sub-models |
-| **Designing or debugging a complex domain stage** whose raw work $(W, B)$ depends on domain rules | **Both:** Domain sub-model derives $(W, B)$ → plug into **Tier 1**; after measuring, check $\rho$ (Sec. 6) and escalate to domain inefficiency or Tier 2/3 as counters indicate | Unneeded tiers |
+| **Designing or debugging a domain stage** whose raw work $(W, B)$ depends on domain rules (*Domain → Hardware*) | **Domain → Hardware:** Domain sub-model derives $(W, B)$ → plug into **Tier 1**; after measuring, check $\rho$ (Sec. 6) and escalate to domain inefficiency or Tier 2/3 as counters indicate | Unneeded tiers |
+| **Budgeting from fixed hardware/time limits or hitting a hardware floor** (e.g., *"How many ops/bytes/items fit in 8 ms?"*, *"$\rho \ge 0.70$, what now?"*, *"Which algorithm fits this machine?"*) (*Hardware → Domain*) | **Hardware → Domain:** Invert **Tier 1** ceilings ($B_{\max} = \text{BW} \cdot T_{\text{budget}}$, $W_{\max} = R \cdot T_{\text{budget}}$, $M_{\max} = 0.90 M_{\text{avail}}$) or use calibrated traits / $\rho \ge 0.70$ saturation to constrain or select domain algorithms | Deep Tier 2/3 micro-modeling until an algorithm fits inverted budgets |
 
 ### 1.2 Conservative 3-tier hardware ladder
 
@@ -51,7 +52,9 @@ Run these three 1-minute checks before writing hot code or building deeper model
 2. **Ideal resource floor (minimum bytes vs. minimum work):**
    $$T_{\text{floor}} = \max\!\left(\frac{B_{\text{min}}}{\text{BW}_{\text{main}}},\; \frac{W_{\text{min}}}{R_{\text{peak}}}\right)$$
    where $B_{\text{min}}$ is mandatory bytes read/written at least once and $W_{\text{min}}$ is mandatory operations.
-3. **Budget sum gate:** If $\sum_{\text{critical}} T_{\text{floor}} > T_{\text{budget}}$, no micro-optimization can save the design—cut algorithmic work, batch size, or data width *before* implementing.
+3. **Budget sum / inversion gate:**
+   - *Forward (Domain → Hardware):* If $\sum_{\text{critical}} T_{\text{floor}} > T_{\text{budget}}$, no micro-optimization can save the design—cut algorithmic work, batch size, or data width *before* implementing.
+   - *Reverse (Hardware → Domain):* Given $T_{\text{budget}}$ and calibrated ceilings, invert upfront to derive hard domain caps ($B_{\max} = \text{BW}_{\text{main}} \cdot T_{\text{budget}}$, $W_{\max} = R_{\text{peak}} \cdot T_{\text{budget}}$, $M_{\text{pool,max}} = 0.90 M_{\text{avail}} - M_{\text{persistent}}$) and pick algorithms that fit by construction.
 
 *Stop at Tier 1 if feasibility fails or if measured execution already approaches $T_{\text{floor}}$ ($\rho = T_{\text{floor}} / T_{\text{measured}} \ge 0.70$, Sec. 6).*
 
