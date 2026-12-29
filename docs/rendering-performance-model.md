@@ -15,7 +15,7 @@ Calibrate GPU ceilings once per workstation and store them in the gitignored `ha
 | $R_{\text{ALU}}, R_{\text{RT}}, R_{\text{TC}}, R_{\text{Tex}}$ | Sustained GPU ALU, RT-core, Tensor-Core, and Texture/SFU throughput | Clock-locked micro-bench / Nsight Compute SOL |
 | $\text{BW}_{\text{L1}}, \text{BW}_{\text{L2}}, \text{BW}_{\text{VRAM}}, \text{BW}_{\text{PCIe}}$ | Sustained L1/LDS, L2, VRAM, and host↔device PCIe bandwidth (GB/s) | Aligned copy kernel + PCIe staging bench |
 | $t_{\text{L1}}, t_{\text{L2}}, t_{\text{VRAM}}$ | Effective GPU L1, L2, and VRAM round-trip latency (cycles or ns) | Pointer-chase kernel / vendor arch spec |
-| $N_{\text{SM}}, w_{\text{warp}}, W_{\max}, R_{\text{SM}}, S_{\text{SM}}$ | SMs/CUs, subgroup width, max warps/SM, registers/SM, LDS/SM | `VkPhysicalDeviceProperties2` + vendor arch |
+| $N_{\text{SM}}, S_{\text{sched}}, w_{\text{warp}}, W_{\max}, R_{\text{SM}}, S_{\text{SM}}$ | SMs/CUs, warp schedulers/SM, subgroup width, max warps/SM, registers/SM, LDS/SM | `VkPhysicalDeviceProperties2` + vendor arch |
 | $t_{\text{submit}}, t_{\text{barrier}}, t_{\text{ext\_sync}}, T_{\text{refresh}}$ | Vulkan submit, barrier, Vulkan–CUDA handoff latency, display refresh interval | Calibrated Vulkan timestamp bench + WSI |
 
 **Rendering specializations of Hardware Tiers 1–4 ([performance-model.md 2–5](performance-model.md#2-tier-1-back-of-the-envelope-sanity-floor)):**
@@ -24,7 +24,15 @@ Calibrate GPU ceilings once per workstation and store them in the gitignored `ha
 - **GPU occupancy & Volkov ILP balance (Tier 3):** Specialize [performance-model.md 4.2](performance-model.md#42-latency-hiding--concurrency-floor-littles-law--ilp-balance) via Hong–Kim TLP × Volkov ILP:
   $$L_{\text{actual,SM}} = W_{\text{active}} \cdot \text{ILP}_{\text{warp}}, \qquad W_{\text{active}} = \min\!\left(W_{\max},\; \left\lfloor\frac{R_{\text{SM}}}{r_{\text{warp}}}\right\rfloor,\; \left\lfloor\frac{S_{\text{SM}}}{s_{\text{wg}}}\right\rfloor w_{\text{wg}}\right)$$
   High ILP at ~40–66% occupancy often outperforms 100% occupancy by avoiding VGPR spills ($\alpha_{\text{spill}} > 1$) and L1 cache pressure ($\alpha_{\text{miss}} > 1$).
-- **GPU ISA & pipe-pressure analysis (Tier 4, optional):** Specialize [performance-model.md 5](performance-model.md#5-tier-4-in-core-isa-ipc--port-pressure-refinement-optional) for proven compute-bound shaders via NVIDIA `nvdisasm` + Nsight Compute pipe-utilization/warp-stall mix (FMA, LSU, SFU/XU, Tensor HMMA, Uniform datapath) or AMD RGA (VALU/SALU/VMEM/LDS & register-liveness ranges)—exact pipe bounds require the target GPU architecture (e.g., Ada, Blackwell, RDNA 3).
+- **GPU ISA, warp-IPC & pipe-pressure analysis (Tier 4, optional):** Specialize [performance-model.md 5](performance-model.md#5-tier-4-in-core-isa-ipc--port-pressure-refinement-optional) for proven compute-bound shaders. GPUs execute warps in-order without OoO µop cracking (complex ops are lowered at compile time into multi-instruction SASS/ISA sequences), measure IPC in **warp instructions per cycle per SM** (useful throughput $= \text{IPC} \times \eta_{\text{lane}}$), and hide instruction latency across $W_{\text{active,sched}}$ resident warps per scheduler:
+  $$C_{\text{SM}} \ge \max\!\left(\frac{N_{\text{inst}}}{S_{\text{sched}} \cdot W_{\text{issue,sched}}},\; \max_{p \in \text{pipes}} U_p,\; \frac{L_{\text{dep}}}{W_{\text{active,sched}}}\right)$$
+  Dependency chains $L_{\text{dep}}$ surface only when low occupancy per scheduler leaves too few warps to cover latency (`Wait` / `Short Scoreboard` stalls).
+
+| Vendor | Throughput / Latency Tables | Disassembly & Static Analysis | Hardware IPC & Stall Counters |
+| --- | --- | --- | --- |
+| **NVIDIA** | Official throughput: CUDA C++ Guide *Arithmetic Instructions* (ops/clk/SM by `sm_XX`); SASS latencies from community microbenchmarks (e.g., Jia et al.) & SASS control-code stall counts | `nvdisasm` / `cuobjdump`, **Nsight Graphics Shader Profiler** (compiled Vulkan SASS + per-line stalls) | **Nsight Compute / Graphics:** Executed & Issued IPC Active, pipe % (`FMA`, `ALU`, `LSU`, `XU/SFU`, `Tensor HMMA`, `Uniform`, `Tex`), Warp Stall Reasons |
+| **AMD** | Official **RDNA / CDNA ISA Reference Guides** (encodings, pipe rates, dual-issue rules, `s_waitcnt`) | **Radeon GPU Analyzer (`RGA`)** (offline Vulkan SPIR-V → ISA, VGPR/SGPR counts & live-register ranges) | **Radeon GPU Profiler (`RGP`)** + **SQTT** (cycle-by-cycle wave instruction timeline) |
+| **Intel Xe** | Official Xe ISA manuals | Intel IGC ISA dumps | **Intel GPA / VTune GPU** (EU active/stalled cycles, math/send pipe mix) |
 
 ---
 
