@@ -18,12 +18,13 @@ Calibrate GPU ceilings once per workstation and store them in the gitignored `ha
 | $N_{\text{SM}}, w_{\text{warp}}, W_{\max}, R_{\text{SM}}, S_{\text{SM}}$ | SMs/CUs, subgroup width, max warps/SM, registers/SM, LDS/SM | `VkPhysicalDeviceProperties2` + vendor arch |
 | $t_{\text{submit}}, t_{\text{barrier}}, t_{\text{ext\_sync}}, T_{\text{refresh}}$ | Vulkan submit, barrier, Vulkan–CUDA handoff latency, display refresh interval | Calibrated Vulkan timestamp bench + WSI |
 
-**Rendering specializations of Hardware Tiers 1–3 ([performance-model.md 2–4](performance-model.md#2-tier-1-back-of-the-envelope-sanity-floor)):**
+**Rendering specializations of Hardware Tiers 1–4 ([performance-model.md 2–5](performance-model.md#2-tier-1-back-of-the-envelope-sanity-floor)):**
 - **VRAM cliff (Tier 1):** Keep $M_{\text{peak}} \le 0.90 \cdot M_{\text{VRAM,avail}}$; exceeding VRAM triggers PCIe paging ($\text{BW}_{\text{VRAM}} \to \text{BW}_{\text{PCIe}}$, a $15\times\text{–}40\times$ collapse). With render-graph transient aliasing, budget $M_{\text{frag}} \approx 0.05\text{–}0.10 \cdot M_{\text{dynamic}}$ for TLSF/`OffsetAllocator`.
 - **Swapchain queueing & decoupled UI (Tier 2):** Without pacing, $N$ frames in flight add $Q_{\text{queue}} \approx (N - 1) T_{\text{frame}}$ to input-to-photon latency ([architecture-backlog.md 3](architecture-backlog.md#3-presentation-pacing--queue-depth-tuning)); `VK_KHR_present_wait` collapses $Q_{\text{queue}} \to 0$ when $T_{\text{CPU}} + T_{\text{GPU,crit}} < T_{\text{refresh}}$. When UI composites independently ([architecture-backlog.md 2](architecture-backlog.md#2-decoupled-ui--scene--input-loops--pausable-renderer)), UI latency follows $T_{\text{GPU,UI}} \ll T_{\text{GPU,scene}}$.
 - **GPU occupancy & Volkov ILP balance (Tier 3):** Specialize [performance-model.md 4.2](performance-model.md#42-latency-hiding--concurrency-floor-littles-law--ilp-balance) via Hong–Kim TLP × Volkov ILP:
   $$L_{\text{actual,SM}} = W_{\text{active}} \cdot \text{ILP}_{\text{warp}}, \qquad W_{\text{active}} = \min\!\left(W_{\max},\; \left\lfloor\frac{R_{\text{SM}}}{r_{\text{warp}}}\right\rfloor,\; \left\lfloor\frac{S_{\text{SM}}}{s_{\text{wg}}}\right\rfloor w_{\text{wg}}\right)$$
   High ILP at ~40–66% occupancy often outperforms 100% occupancy by avoiding VGPR spills ($\alpha_{\text{spill}} > 1$) and L1 cache pressure ($\alpha_{\text{miss}} > 1$).
+- **GPU ISA & pipe-pressure analysis (Tier 4, optional):** Specialize [performance-model.md 5](performance-model.md#5-tier-4-in-core-isa-ipc--port-pressure-refinement-optional) for proven compute-bound shaders via NVIDIA `nvdisasm` + Nsight Compute pipe-utilization/warp-stall mix (FMA, LSU, SFU/XU, Tensor HMMA, Uniform datapath) or AMD RGA (VALU/SALU/VMEM/LDS & register-liveness ranges)—exact pipe bounds require the target GPU architecture (e.g., Ada, Blackwell, RDNA 3).
 
 ---
 
@@ -47,12 +48,12 @@ $$T_{\text{RT}} \approx \frac{N_{\text{rays}}}{N_{\text{SM}} \cdot w_{\text{warp
 - **Dynamic voxelization & clipmap updates:** $T_{\text{vox\_update}} = T_{\text{voxelize}}(\text{dirty tris}) + T_{\text{mip/inject}}(\text{active bricks})$ (bounded via toroidal clipmap scrolling and dirty-brick bitsets).
 
 ### 2.3 GPU async compute / transfer overlap model
-Specializing [performance-model.md 5.2](performance-model.md#52-general-offload--pipeline-overlap-breakeven), overlapping an async compute/transfer pass $T_{\text{async}}$ with graphics work $T_{\text{gfx}}$ yields net savings:
+Specializing [performance-model.md 6.2](performance-model.md#62-general-offload--pipeline-overlap-breakeven), overlapping an async compute/transfer pass $T_{\text{async}}$ with graphics work $T_{\text{gfx}}$ yields net savings:
 $$\Delta T_{\text{overlap}} = \min(T_{\text{gfx}}, T_{\text{async}}) - \big(S_{\text{fork}} + S_{\text{join}} + \Delta T_{\text{interfere}}\big)$$
 where $\Delta T_{\text{interfere}} \ge 0$ captures shared DRAM/L2/SM contention. Overlap wins strongly only when overlapped passes bind *different* units (e.g., ALU/RT compute overlapping depth/raster/DMA transfer).
 
 ### 2.4 Neural rendering and Vulkan–CUDA offload breakeven
-Specializing [performance-model.md 5.2](performance-model.md#52-general-offload--pipeline-overlap-breakeven):
+Specializing [performance-model.md 6.2](performance-model.md#62-general-offload--pipeline-overlap-breakeven):
 $$T_{\text{neural}} = S_{\text{Vk}\to\text{CUDA}} + T_{\text{convert}} + \max\!\left(\frac{W_{\text{MAC}}}{R_{\text{TC}}(\text{prec})},\; \frac{B_{\text{weights}} + B_{\text{act}}}{\text{BW}_{\text{VRAM}}}\right) + S_{\text{CUDA}\to\text{Vk}}$$
 Inline Vulkan Cooperative Matrices set $S_{\text{Vk}\leftrightarrow\text{CUDA}} = T_{\text{convert}} = 0$ (winning on micro-MLPs 16–64 wide); TensorRT + CUDA Graphs wins once $W_{\text{MAC}}$ amortizes cross-API timeline handoffs.
 

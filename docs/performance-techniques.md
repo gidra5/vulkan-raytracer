@@ -33,7 +33,7 @@ Trading small, cache-resident reads or offline precomputation for expensive inne
 | **Static `const` / Texture LUT** | $O(1)$ (hardware bilinear/trilinear on GPU) | Bytes–few MiB | Low-dimensional smooth integrals (1D–3D): BRDF split-sum/energy compensation, LTC area-light tables, transmittance, shutter/aperture kernels, blue noise/FAST/Sobol | High-dimensional ($D \ge 4$) tables that miss L1/L2—on GPUs, 20–40 ALU ops often beat one uncached DRAM read (~300–500 cycles) |
 | **Quantization & Bit-Packing** | Few ALU ops per decode | 2×–4× smaller | Normals (octahedral 32-bit), quaternions (smallest-three 32–48-bit), HDR color (`R11G11B10F`/`RGB9E5`/`FP16`), quantized BVH child AABBs | Values requiring full FP32/FP64 range or subject to catastrophic cancellation |
 | **Geometry Preprocessing (`meshopt`)** | Offline / asset-load pass | Smaller indices/vertices | Post-transform vertex-cache optimization, overdraw reduction, vertex-fetch reordering, meshlet/LOD generation | Procedural single-frame geometry where build cost exceeds draw savings |
-| **Spatial / Temporal Memoization** | $O(1)$ amortized lookup | Bounded screen / hash pool | ReSTIR reservoirs, world-space radiance caches, `VkPipelineCache`, content-hashed SPIR-V cache | High-churn non-stationary data failing cache breakeven $h^*$ ([performance-model.md 5.3](performance-model.md#53-cache-amat--software-cache-breakeven)) |
+| **Spatial / Temporal Memoization** | $O(1)$ amortized lookup | Bounded screen / hash pool | ReSTIR reservoirs, world-space radiance caches, `VkPipelineCache`, content-hashed SPIR-V cache | High-churn non-stationary data failing cache breakeven $h^*$ ([performance-model.md 6.3](performance-model.md#63-cache-amat--software-cache-breakeven)) |
 
 - **Benchmark LUT vs. analytic fit:** Always compare a LUT against minimax/Chebyshev polynomial approximations—if the LUT spills out of L1/texture cache, the analytic fit wins cleanly. For discrete probability sampling tables (Vose's Alias Table vs. Fenwick vs. Light BVH vs. ReSTIR), see [data-structures.md 6.3](data-structures.md#63-discrete-probability--many-light-sampling-structures).
 
@@ -237,7 +237,7 @@ Decoupling a **vast logical space** (gigapixel textures, high-res shadow cascade
 
 ## 11. Cache Theory: Hits/Misses, Coherency, Mutations & Eviction
 
-Unified principles governing both **hardware caches** (CPU L1/L2/LLC/TLB, GPU L1/L2/texture cache) and **software/rendering caches** (VSM shadow pages, virtual textures, SDF/voxel bricks, radiance caches, cached rays, shader/pipeline caches, asset caches). For AMAT and software-cache breakeven math ($h > h^*$), see [performance-model.md 5.3](performance-model.md#53-cache-amat--software-cache-breakeven).
+Unified principles governing both **hardware caches** (CPU L1/L2/LLC/TLB, GPU L1/L2/texture cache) and **software/rendering caches** (VSM shadow pages, virtual textures, SDF/voxel bricks, radiance caches, cached rays, shader/pipeline caches, asset caches). For AMAT and software-cache breakeven math ($h > h^*$), see [performance-model.md 6.3](performance-model.md#63-cache-amat--software-cache-breakeven).
 
 ### 11.1 Miss taxonomy (the 4 C's) & locality
 

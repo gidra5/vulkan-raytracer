@@ -30,7 +30,7 @@ Performance is rarely a single scalar. Evaluate candidate designs across **four 
 3. **Memory footprint** (peak resident and transient memory).
 4. **Engineering & build cost** (code complexity, portability, compile time).
 
-*(Add a fifth axis—**power & energy per operation**—only when optimizing thermals, battery, or datacenter efficiency; see [performance-model.md 7](performance-model.md#7-optional-extensions-deferred).)*
+*(Add a fifth axis—**power & energy per operation**—only when optimizing thermals, battery, or datacenter efficiency; see [performance-model.md 8](performance-model.md#8-optional-extensions-deferred).)*
 
 ### 1.4 General hardware cost checklist
 Account explicitly for these ten hardware costs when designing or reviewing any hot subsystem:
@@ -52,11 +52,11 @@ Account explicitly for these ten hardware costs when designing or reviewing any 
 
 ## 2. Progressive Analytical Modeling Discipline
 
-Use the **model routing rule** and **conservative 3-tier hardware ladder** in [Performance Analysis Model](performance-model.md) rather than running deep models upfront:
+Use the **model routing rule** and **conservative hardware execution ladder** in [Performance Analysis Model](performance-model.md) rather than running deep models upfront:
 - **Pick only the model you need:** Use an independent sub-model alone for relative/offload/caching/tail comparisons, the hardware ladder alone for known $(W, B)$ feasibility/kernel diagnosis, **Domain → Hardware** to evaluate a complex design, or **Hardware → Domain** to invert hardware ceilings into upfront budgets or pivot when $\rho \ge 0.70$ ([performance-model.md 1.1](performance-model.md#11-decision-rule-which-model-to-use)).
-- **Start coarse, stop early:** Begin at **Tier 1** (1–2 min memory cliff + minimum bytes/work floor). Escalate to **Tier 2** (system DAG + single-tier Roofline) and **Tier 3** (multi-tier Cache-Aware Roofline/ECM + Little's Law latency hiding) *only* when simpler tiers pass or leave an unexplained residual $\Delta T$.
+- **Start coarse, stop early:** Begin at **Tier 1** (1–2 min memory cliff + minimum bytes/work floor). Escalate to **Tier 2** (system DAG + single-tier Roofline), **Tier 3** (multi-tier Cache-Aware Roofline/ECM + Little's Law latency hiding), and optional **Tier 4** (in-core ISA, IPC & port pressure via `llvm-mca` / `uiCA` / `OSACA` / `uops.info` on proven core-bound hot loops) *only* when simpler tiers pass or leave an unexplained residual $\Delta T$.
 - **Calibrate locally once per machine:** Measure sustained hardware ceilings empirically and store them in a gitignored `hardware-profile.toml` at the repo root ([performance-model.md 1.3](performance-model.md#13-local-hardware-profile-convention-gitignored)) rather than guessing from datasheet peaks.
-- **Speed-of-Light stopping rule:** After benchmarking, compute $\rho = T_{\text{ideal\_floor}} / T_{\text{measured}}$ ([performance-model.md 6](performance-model.md#6-model-vs-measurement-residual-diagnosis)):
+- **Speed-of-Light stopping rule:** After benchmarking, compute $\rho = T_{\text{ideal\_floor}} / T_{\text{measured}}$ ([performance-model.md 7](performance-model.md#7-model-vs-measurement-residual-diagnosis)):
   - **$\rho \ge 0.70$:** Near the hardware floor—stop micro-tuning and pursue algorithmic work or data reduction.
   - **$\rho < 0.70$:** Attribute the residual $\Delta T$ to a specific broken assumption (traffic amplification, spills, stalls, or divergence) during profiling (4).
 
@@ -111,7 +111,9 @@ Never jump straight to assembly or inner-loop micro-tuning before isolating the 
   Stage 3: Micro Core & Kernel (Instruction / Cache / Pipeline)
     Goal: CPU Top-Down Microarchitecture Analysis (TMAM: Retiring, Bad Speculation,
           Frontend, Backend -> Memory vs. Core via `perf stat --topdown` / VTune),
-          LLC/TLB/branch counters, or accelerator kernel hardware counters.
+          IPC & LLC/TLB/branch counters, static in-core port/dependency analysis
+          (`cargo-show-asm` + `llvm-mca` / `uiCA` / `OSACA` + `uops.info`), or
+          accelerator kernel hardware counters.
 ```
 
 ### 4.2 General diagnostic signatures
@@ -122,7 +124,7 @@ Never jump straight to assembly or inner-loop micro-tuning before isolating the 
 | High time in OS/allocator/runtime calls | Flamegraph / Tracy allocs | Per-iteration heap allocs, lock contention, unbatched syscalls | Reusable buffers, arenas, rings, batching ([data-structures 1](data-structures.md#1-linear-containers-dynamic-lists--bitsets), [2](data-structures.md#2-cyclic--ring-buffers), [3](data-structures.md#3-arenas-slot-maps--allocators)) |
 | CPU Backend Memory Bound (TMAM) | `perf` / VTune high LLC/TLB miss & DRAM bound | AoS traversal, pointer chasing, false sharing, bloated structs | Flat contiguous layouts, SoA/AoSoA, slot maps, 64B padding, hot/cold split ([techniques 3](performance-techniques.md#3-memory-layouts-simd--branchless-execution)) |
 | CPU Bad Speculation (TMAM) | High branch mispredictions | Data-dependent branches inside hot loops | Branchless/bitwise masks, partitioning/sorting by predicate, LUTs ([techniques 1](performance-techniques.md#1-precomputation-luts--compression), [2](performance-techniques.md#2-parallel-reductions-scans-sorting--list-updates), [9](performance-techniques.md#9-bitwise-representations-swar--hardware-bit-intrinsics)) |
-| CPU Backend Core / Compute Bound (TMAM) | High retiring/execution-port pressure, low cache misses | Heavy arithmetic, division/transcendentals, scalar loops | Algorithmic reduction, SIMD/AoSoA, LUTs, bitwise/SWAR strength reduction ([techniques 1](performance-techniques.md#1-precomputation-luts--compression), [3](performance-techniques.md#3-memory-layouts-simd--branchless-execution), [9](performance-techniques.md#9-bitwise-representations-swar--hardware-bit-intrinsics)) |
+| CPU Backend Core / Compute Bound (TMAM) | High retiring/port pressure or low `perf stat` IPC w/ low cache misses (`llvm-mca` / `uiCA` / `OSACA`) | Heavy arithmetic, port contention, long loop-carried $L_{\text{dep}}$ chain, scalar loops | Algorithmic reduction, break $L_{\text{dep}}$ chains (unroll accumulators), SIMD/AoSoA, LUTs, bitwise/SWAR ([techniques 1](performance-techniques.md#1-precomputation-luts--compression), [3](performance-techniques.md#3-memory-layouts-simd--branchless-execution), [9](performance-techniques.md#9-bitwise-representations-swar--hardware-bit-intrinsics)) |
 | High P99/P99.9 spikes despite low median | Latency histogram / Tracy | Dynamic heap growth, lazy init/compile, lock convoy, OS page fault | Pre-allocated arenas/rings, eager warmup, lock-free queues ([data-structures 2](data-structures.md#2-cyclic--ring-buffers), [3](data-structures.md#3-arenas-slot-maps--allocators), [4.2](data-structures.md#42-queues-deques--schedulers)) |
 
 ---
@@ -139,7 +141,7 @@ Apply the two-tier style boundary from [code-style.md 4.2](code-style.md#42-two-
 ### 5.2 CPU implementation rules
 - **Match layout to access pattern:** Use SoA/AoSoA for streaming/SIMD loops, dense arrays + generational handles for dynamic tables, and hot/cold struct splitting when inner loops read only a few fields ([performance-techniques.md 3](performance-techniques.md#3-memory-layouts-simd--branchless-execution)).
 - **Eliminate false sharing:** Pad or align independently written per-thread atomics, counters, and SPSC indices to 64 bytes (`#[repr(align(64))]`) ([performance-techniques.md 6](performance-techniques.md#6-synchronous-threading--low-contention-synchronization), [data-structures.md 4.2](data-structures.md#42-queues-deques--schedulers)).
-- **Work with the compiler:** Prefer slice-bounded loops or iterators that elide bounds checks cleanly; hoist loop-invariant values; use `std` bit intrinsics and power-of-two/bitmask representations where arithmetic or branching dominates ([performance-techniques.md 9](performance-techniques.md#9-bitwise-representations-swar--hardware-bit-intrinsics)); avoid `#[inline(always)]` unless profiling proves an inlining miss; inspect disassembly (`cargo-show-asm`) only on confirmed hot loops.
+- **Work with the compiler:** Prefer slice-bounded loops or iterators that elide bounds checks cleanly; hoist loop-invariant values; use `std` bit intrinsics and power-of-two/bitmask representations where arithmetic or branching dominates ([performance-techniques.md 9](performance-techniques.md#9-bitwise-representations-swar--hardware-bit-intrinsics)); avoid `#[inline(always)]` unless profiling proves an inlining miss; inspect disassembly (`cargo-show-asm` + `llvm-mca`/`uiCA`) only on confirmed core-bound hot loops.
 
 ### 5.3 Precision, approximation, and structure selection
 - **Budget numerical precision deliberately:** Promote to `f64` or compensated sums where cancellation breaks correctness; compress to narrower types (`f16`, quantized ints) only where bandwidth/storage is verified binding, and validate every approximation via differential tests against a higher-precision reference.
@@ -151,7 +153,7 @@ Apply the two-tier style boundary from [code-style.md 4.2](code-style.md#42-two-
 
 ### 6.1 Pareto and tail-latency analysis
 - Plot **quality/accuracy against cost** (time, memory, complexity) as Pareto frontiers rather than comparing single numbers in isolation.
-- Analyze **P99 and P99.9 tails** separately from medians: decompose tail latency into smooth workload variation versus discrete hitches (lazy compilation, heap growth, lock stalls, page faults) because each demands a different fix ([performance-model.md 5.4](performance-model.md#54-tail-latency--variance-decomposition)).
+- Analyze **P99 and P99.9 tails** separately from medians: decompose tail latency into smooth workload variation versus discrete hitches (lazy compilation, heap growth, lock stalls, page faults) because each demands a different fix ([performance-model.md 6.4](performance-model.md#64-tail-latency--variance-decomposition)).
 
 ### 6.2 Tiered verification and regression cadence
 

@@ -8,7 +8,7 @@ Prerequisites: [Performance Engineering Guidelines](performance.md), [Rendering 
 
 ## 1. Rendering Pareto Objectives & Decision Questions
 
-Evaluate rendering techniques on a **4-axis Pareto space**—**frame time & pacing × spatial/temporal image quality × peak VRAM × engineering complexity** (optional power/energy axis when optimizing efficiency, [performance-model.md 7](performance-model.md#7-optional-extensions-deferred)). Respect the active budgeting contract when enabled ([architecture-backlog.md 7](architecture-backlog.md#7-hybrid-pipeline-contracts--perfquality-budgeting)): **Perf-priority** minimizes error within hard frame-time and VRAM caps; **Quality-priority** minimizes wall-clock time to reach target spatial/temporal error.
+Evaluate rendering techniques on a **4-axis Pareto space**—**frame time & pacing × spatial/temporal image quality × peak VRAM × engineering complexity** (optional power/energy axis when optimizing efficiency, [performance-model.md 8](performance-model.md#8-optional-extensions-deferred)). Respect the active budgeting contract when enabled ([architecture-backlog.md 7](architecture-backlog.md#7-hybrid-pipeline-contracts--perfquality-budgeting)): **Perf-priority** minimizes error within hard frame-time and VRAM caps; **Quality-priority** minimizes wall-clock time to reach target spatial/temporal error.
 
 Every major rendering experiment should explicitly answer:
 1. *Fixed time budget:* Which algorithm achieves the lowest spatial and temporal error within **8 ms** (or target frame budget)?
@@ -52,7 +52,7 @@ Extending [performance.md 3.2–3.4](performance.md#32-controlled-execution-prot
 Apply the 3-stage top-down protocol ([performance.md 4.1](performance.md#41-strict-three-stage-localization-protocol)) with the GPU tool stack:
 - **Stage 1 (Macro Timeline):** Tracy GPU zones, NVIDIA Nsight Systems (CPU + Vulkan + CUDA timeline), Vulkan timestamp queries, `PresentMon` → classify CPU-bound vs. GPU-bound vs. sync/bubble-bound vs. present/driver-bound.
 - **Stage 2 (Meso Pass):** NVIDIA Nsight Graphics (Frame Timeline, GPU Speed-of-Light SOL%, barriers, RT stats), RenderDoc (resource states, descriptors, bindings) → isolate the top 1–2 expensive passes.
-- **Stage 3 (Micro Kernel / Shader):** Nsight Graphics Shader Profiler & Nsight Compute (Roofline, SM vs. L1/L2/DRAM SOL%, warp stall reasons, VGPR/LDS occupancy limiters, local-memory spills, ray divergence, Tensor Core pipe %).
+- **Stage 3 (Micro Kernel / Shader & ISA):** Nsight Graphics Shader Profiler & Nsight Compute (Roofline, SM vs. L1/L2/DRAM SOL%, warp stall reasons, VGPR/LDS occupancy limiters, local-memory spills, ray divergence, Tensor Core pipe %), plus Tier 4 ISA/pipe inspection via NVIDIA **`nvdisasm`** (FMA/LSU/SFU/HMMA/Uniform instruction mix) or AMD **RGA** (VALU/SALU/VMEM/LDS & register liveness) on proven compute-bound hot shaders.
 
 **GPU profiling rules:**
 - **Check Compute SOL% vs. Memory SOL% first:** When *both* are low (< 50%), the pass is latency-, occupancy-, barrier-, or divergence-bound—inspect **warp stall reasons** (long scoreboard, barrier, wait, math pipe throttle) before changing arithmetic or bandwidth.
