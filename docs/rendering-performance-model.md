@@ -8,7 +8,7 @@ Prerequisites: [Performance Analysis Model](performance-model.md), [Rendering & 
 
 ## 1. GPU Machine Parameters & Hardware Specializations
 
-Calibrate GPU ceilings once per workstation and store them in the local out-of-tree profile (`${XDG_DATA_HOME:-$HOME/.local/share}/vulkan-raytracer/hardware-profile.toml` or `%LOCALAPPDATA%\vulkan-raytracer\hardware-profile.toml`, [performance-model.md 1.3](performance-model.md#13-local-hardware-profile-convention-stored-outside-git)):
+Calibrate GPU ceilings once per workstation and store them in the gitignored `hardware-profile.toml` at the repo root ([performance-model.md 1.3](performance-model.md#13-local-hardware-profile-convention-gitignored)):
 
 | Symbol | GPU / Vulkan Parameter | Calibration Source |
 | --- | --- | --- |

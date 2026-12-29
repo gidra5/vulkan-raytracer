@@ -28,10 +28,8 @@ Do not run every model on every problem—pick strictly based on the question:
 | **Tier 2: System DAG & Single-Tier Roofline (Sec. 3)** | ~5 min | Critical-path DAG, sync bubbles, queueing latency, single-tier Roofline ($I$ vs. $I^*$), fixed overhead, coarse $\eta_{\text{eff}}$ | Bottleneck cleanly separates into host vs. accelerator vs. bubble vs. bandwidth vs. compute | Measured time still diverges ($\rho < 0.70$) without an obvious coarse cause |
 | **Tier 3: Microarchitectural Refinement (Sec. 4)** | 10–15 min | Multi-tier Cache-Aware Roofline, traffic amplification ($\alpha$), CPU ECM, AMAT, Little's Law latency-hiding & occupancy/ILP | Profiler confirms cache amplification, register spills, low MLP/ILP, or cache thrashing | — |
 
-### 1.3 Local hardware profile convention (stored outside git)
-Never rely on marketing datasheet peaks. Calibrate sustained ceilings once per target machine and store them locally **outside the git worktree** for reuse across branches and projects:
-- **Linux / macOS:** `${XDG_DATA_HOME:-$HOME/.local/share}/<project>/hardware-profile.toml`
-- **Windows:** `%LOCALAPPDATA%\<project>\hardware-profile.toml`
+### 1.3 Local hardware profile convention (gitignored)
+Never rely on marketing datasheet peaks. Calibrate sustained ceilings once per target machine and store them in a **gitignored `hardware-profile.toml` at the repository root** (listed in `.gitignore` as `/hardware-profile.toml`) so models and scripts can reuse machine-specific numbers without committing them to git:
 
 | Symbol | Parameter | Calibration Source |
 | --- | --- | --- |
